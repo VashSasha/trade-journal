@@ -1,7 +1,7 @@
 import { DestroyRef, Injectable, signal, computed, effect, inject, isDevMode, untracked } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Observable, throwError, of, timer, forkJoin, from, firstValueFrom, defer } from 'rxjs';
-import { catchError, map, switchMap, tap, takeWhile, mergeMap, filter, concatMap, reduce, timeout } from 'rxjs/operators';
+import { catchError, map, switchMap, tap, takeWhile, mergeMap, filter, concatMap, reduce, timeout, finalize, share } from 'rxjs/operators';
 import { AuthService } from './auth.service';
 import { SupabaseService } from './supabase.service';
 import { TradingAccountsService } from './trading-accounts.service';
@@ -102,6 +102,12 @@ export interface TradovateConnection {
     disabled?: boolean;
 }
 
+interface BrokerSnapshotRead<T> {
+    scope: UserOperation;
+    token: string;
+    environment: TradovateConnection['config']['environment'];
+    response: Observable<T>;
+}
 
 @Injectable({
     providedIn: 'root'
@@ -131,6 +137,8 @@ export class TradovateService {
     private access = inject(AccessPolicyService);
     private destroyRef = inject(DestroyRef);
     private connectionScope = signal<UserOperation | null>(null);
+    private readonly accountReads = new Map<string, BrokerSnapshotRead<TradovateAccount[]>>();
+    private readonly balanceReads = new Map<string, BrokerSnapshotRead<TradovateCashBalance[]>>();
 
     private captureBroker() {
         this.access.assertAction('connect');
@@ -874,8 +882,8 @@ export class TradovateService {
         return this.proxify(conn.config.environment === 'live' ? this.liveRptUrl : this.demoRptUrl);
     }
 
-    private authGetFor<T>(conn: TradovateConnection, endpoint: string, params?: Record<string, string>): Observable<T> {
-        const scope = this.captureBroker();
+    private authGetFor<T>(conn: TradovateConnection, endpoint: string, params?: Record<string, string>,
+        scope = this.captureBroker()): Observable<T> {
         const headers = new HttpHeaders({ 'Authorization': `Bearer ${conn.token}`, 'Accept': 'application/json' });
         return this.http.get<T>(`${this.getBaseUrlFor(conn)}${endpoint}`, { headers, params }).pipe(
             tap(() => this.userSession.assertCurrent(scope)),
@@ -1060,18 +1068,49 @@ export class TradovateService {
     }
 
     getAccountsForConnection(conn: TradovateConnection): Observable<TradovateAccount[]> {
-        return this.authGetFor<TradovateAccount[]>(conn, '/account/list').pipe(
-            map(accounts => this.tradingAccounts.recordAccounts(conn.id, accounts)),
-            tap(accounts => {
-                this.updateConnectionAccounts(conn.id, accounts);
-            })
-        );
+        return this.readBrokerSnapshot(this.accountReads, conn, '/account/list', accounts => {
+            const recorded = this.tradingAccounts.recordAccounts(conn.id, accounts);
+            this.updateConnectionAccounts(conn.id, recorded);
+            return recorded;
+        });
     }
 
     getCashBalancesForConnection(conn: TradovateConnection): Observable<TradovateCashBalance[]> {
-        return this.authGetFor<TradovateCashBalance[]>(conn, '/cashBalance/list').pipe(
-            tap(balances => this.tradingAccounts.recordBalances(conn.id, balances))
-        );
+        return this.readBrokerSnapshot(this.balanceReads, conn, '/cashBalance/list', balances => {
+            this.tradingAccounts.recordBalances(conn.id, balances);
+            return balances;
+        });
+    }
+
+    /** Share an active read (and its persistence) without caching broker snapshots. */
+    private readBrokerSnapshot<T>(reads: Map<string, BrokerSnapshotRead<T>>, conn: TradovateConnection,
+        path: string, record: (result: T) => T): Observable<T> {
+        const scope = this.captureBroker();
+        return defer(() => {
+            this.userSession.assertCurrent(scope);
+            this.access.assertAction('connect');
+            const current = reads.get(conn.id);
+            if (current && this.userSession.isCurrent(current.scope) &&
+                current.token === conn.token && current.environment === conn.config.environment) {
+                return current.response;
+            }
+
+            const forget = () => { if (reads.get(conn.id) === read) reads.delete(conn.id); };
+            const read: BrokerSnapshotRead<T> = {
+                scope, token: conn.token, environment: conn.config.environment,
+                response: defer(() => this.authGetFor<T>(conn, path, undefined, scope)).pipe(
+                    map(result => {
+                        if (reads.get(conn.id) !== read) throw new Error('The broker connection changed. Please try again.');
+                        return record(result);
+                    }),
+                    tap({ error: forget, complete: forget }),
+                    finalize(forget),
+                    share(),
+                ),
+            };
+            reads.set(conn.id, read);
+            return read.response;
+        });
     }
 
     // Account selection management (per-connection)
