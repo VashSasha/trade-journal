@@ -16,6 +16,7 @@ src/**/*.css.map
 
 # Node
 /node_modules
+__pycache__/
 npm-debug.log
 yarn-error.log
 
