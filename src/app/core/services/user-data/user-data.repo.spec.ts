@@ -3,6 +3,7 @@ import { vi } from 'vitest';
 import { SupabaseService } from '../supabase.service';
 import { UserSessionService } from '../user-session.service';
 import { UserDataRepo } from './user-data.repo';
+import { UserPreferencesReader } from './user-preferences-reader.service';
 import { Trade } from '../../models/trade.model';
 
 describe('owner-bound persistence', () => {
@@ -16,6 +17,7 @@ describe('owner-bound persistence', () => {
         return query;
     };
     const repo = () => runInInjectionContext(Injector.create({ providers: [
+        UserPreferencesReader,
         { provide: SupabaseService, useValue: { client } },
         { provide: UserSessionService, useValue: session }
     ] }), () => new UserDataRepo());
@@ -57,6 +59,44 @@ describe('owner-bound persistence', () => {
         expect(await repo().fetchTrades()).toHaveLength(1205);
         expect(owners.every(owner => owner === 'A')).toBe(true);
         expect(owners).toHaveLength(5);
+    });
+    it('shares a complete paginated read across concurrent consumers, but never caches completed reads', async () => {
+        const query = vi.fn(() => from(() => ({ data: [], error: null })));
+        client.from = query;
+        const store = repo();
+        await Promise.all([store.fetchTrades(), store.fetchTrades(), store.fetchTrades()]);
+        expect(query).toHaveBeenCalledTimes(1);
+        await store.fetchTrades();
+        expect(query).toHaveBeenCalledTimes(2);
+    });
+    it('does not reuse a read after a local edit or an owner change, and old cleanup cannot discard a newer read', async () => {
+        const finishes: ((value: any) => void)[] = [];
+        client.from = vi.fn(() => from(() => new Promise(done => finishes.push(done))));
+        const store = repo();
+        const old = store.fetchTrades();
+        const oldAssertion = expect(old).rejects.toThrow('session changed');
+        store.queueTradeUpserts([{ id: 'edited', userId: 'A' } as Trade]);
+        const edited = store.fetchTrades();
+        const editedAssertion = expect(edited).rejects.toThrow('session changed');
+        callback('SIGNED_IN', { user: { id: 'B' } });
+        const next = store.fetchTrades();
+        await Promise.resolve(); await Promise.resolve();
+        expect(client.from).toHaveBeenCalledTimes(3);
+        finishes[0]({ data: [], error: null }); finishes[1]({ data: [], error: null });
+        await Promise.all([oldAssertion, editedAssertion]);
+        const same = store.fetchTrades();
+        expect(client.from).toHaveBeenCalledTimes(3);
+        finishes[2]({ data: [], error: null });
+        await expect(Promise.all([next, same])).resolves.toEqual([[], []]);
+    });
+    it('allows an unsuccessful shared read to be retried', async () => {
+        let failed = true;
+        client.from = vi.fn(() => from(() => ({ data: [], error: failed ? new Error('offline') : null })));
+        const store = repo();
+        await expect(Promise.all([store.fetchNotes(), store.fetchNotes()])).rejects.toThrow('offline');
+        expect(client.from).toHaveBeenCalledTimes(1);
+        failed = false; await expect(store.fetchNotes()).resolves.toEqual([]);
+        expect(client.from).toHaveBeenCalledTimes(2);
     });
     it('retains rejected saves across logout and never flushes them as another user', async () => {
         let rejected = true;

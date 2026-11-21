@@ -3,6 +3,7 @@ import { vi } from 'vitest';
 import { SupabaseService } from '../supabase.service';
 import { UserOperation, UserSessionService } from '../user-session.service';
 import { UserPreferencesReader } from './user-preferences-reader.service';
+import { UserDataRepo } from './user-data.repo';
 
 function setup() {
     type Response = { data: { prefs: Record<string, unknown> } | null; error: Error | null };
@@ -11,14 +12,14 @@ function setup() {
     const capture = () => ({ userId: current.userId, signal: current.controller.signal });
     const isCurrent = (scope: UserOperation) => !scope.signal.aborted && scope.userId === current.userId;
     const assertCurrent = (scope: UserOperation) => { if (!isCurrent(scope)) throw new Error('Session changed'); };
-    const requests: { userId: string; signal: AbortSignal; finish: (value: Response) => void }[] = [];
+    const requests: { userId: string; signal: AbortSignal; columns: string; finish: (value: Response) => void }[] = [];
     const from = vi.fn(() => {
-        let userId: string, signal: AbortSignal;
+        let userId: string, signal: AbortSignal, columns: string;
         const query = {
-            select: () => query,
+            select: (value: string) => { columns = value; return query; },
             eq: (_column: string, value: string) => { userId = value; return query; },
             abortSignal: (value: AbortSignal) => { signal = value; return query; },
-            maybeSingle: () => new Promise<Response>(finish => requests.push({ userId, signal, finish })),
+            maybeSingle: () => new Promise<Response>(finish => requests.push({ userId, signal, columns, finish })),
         };
         return query;
     });
@@ -32,6 +33,29 @@ function setup() {
 }
 
 describe('shared user preferences query', () => {
+    it('shares startup settings with feature preferences without fetching unused row metadata', async () => {
+        vi.useFakeTimers();
+        try {
+            const { reader, requests, capture } = setup();
+            const settings = TestBed.inject(UserDataRepo).fetchSettings(), preferences = reader.read(capture());
+            expect(requests).toHaveLength(1);
+            expect(requests[0].columns).toBe('starting_balance,commission_per_contract,custom_rules,imported_at,prefs');
+            requests[0].finish({ data: { prefs: {} }, error: null });
+            await expect(settings).resolves.toMatchObject({ startingBalance: 25000, commissionPerContract: 0.25 });
+            await expect(preferences).resolves.toEqual({ prefs: {} });
+        } finally { vi.clearAllTimers(); vi.useRealTimers(); }
+    });
+    it('starts a fresh read after a write while allowing the pre-write caller to finish', async () => {
+        const { reader, requests, capture } = setup();
+        const old = reader.read(capture()); reader.invalidate(capture());
+        const fresh = reader.read(capture());
+        expect(requests).toHaveLength(2);
+        requests[0].finish({ data: { prefs: { version: 1 } }, error: null }); await old;
+        const overlapping = reader.read(capture());
+        expect(requests).toHaveLength(2);
+        requests[1].finish({ data: { prefs: { version: 2 } }, error: null });
+        await expect(Promise.all([fresh, overlapping])).resolves.toEqual([{ prefs: { version: 2 } }, { prefs: { version: 2 } }]);
+    });
     it('coalesces overlapping reads but fetches again after completion', async () => {
         const { reader, requests, capture } = setup();
         const reads = [reader.read(capture()), reader.read(capture()), reader.read(capture())];

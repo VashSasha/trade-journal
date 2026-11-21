@@ -178,6 +178,7 @@ export class SessionSoundPreferencesService {
             }).abortSignal(operation.signal);
             this.session.assertCurrent(operation);
             if (error) throw error;
+            this.reader.invalidate(operation);
             // Older RPC versions silently discard selections. Keep the pending
             // browser copy and warn instead of claiming cross-device persistence.
             if (preferences.selections) {

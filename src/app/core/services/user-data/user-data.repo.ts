@@ -10,6 +10,7 @@ import {
   rowToTradingAccount, goalToRow, rowToGoal
 } from './user-data.mappers';
 import { CACHE_KEYS, readCache, isCacheSuspended } from './user-data.cache';
+import { UserPreferencesReader } from './user-preferences-reader.service';
 
 type Row = Record<string, unknown>;
 type UserTable = 'trades' | 'journal_entries' | 'journal_templates' | 'trading_accounts' | 'tradovate_connections' | 'goals';
@@ -39,6 +40,8 @@ const CONFLICT = {
 export class UserDataRepo {
   private client = inject(SupabaseService).client;
   private session = inject(UserSessionService);
+  private settingsReader = inject(UserPreferencesReader);
+  private readonly reads = new Map<UserTable, { scope: UserOperation; version: number; result: Promise<Row[]> }>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running: Promise<void> | null = null;
   private sequence = 0;
@@ -62,8 +65,18 @@ export class UserDataRepo {
     }
   }
 
-  private async fetchAll(table: UserTable): Promise<Row[]> {
+  private fetchAll(table: UserTable): Promise<Row[]> {
     const scope = this.session.capture();
+    const pending = this.reads.get(table);
+    if (pending && this.session.isCurrent(pending.scope) && pending.version === this.writeVersion) return pending.result;
+    const result = this.fetchPages(table, scope).finally(() => {
+      if (this.reads.get(table)?.result === result) this.reads.delete(table);
+    });
+    this.reads.set(table, { scope, version: this.writeVersion, result });
+    return result;
+  }
+
+  private async fetchPages(table: UserTable, scope: UserOperation): Promise<Row[]> {
     const key = table === 'trading_accounts' ? 'account_id' : table === 'tradovate_connections' ? 'connection_id' : 'id';
     const rows: Row[] = [];
     let cursor: string | number | undefined;
@@ -107,10 +120,7 @@ export class UserDataRepo {
 
   async fetchSettings(): Promise<UserSettings | null> {
     const scope = this.session.capture();
-    const {data, error} = await this.client.from('user_settings').select('*')
-      .eq('user_id', scope.userId).abortSignal(scope.signal).maybeSingle();
-    this.session.assertCurrent(scope);
-    if (error) throw error;
+    const data = await this.settingsReader.read(scope);
     return data ? rowToSettings(data) : null;
   }
 
@@ -268,6 +278,7 @@ export class UserDataRepo {
     } else if (write.table === 'user_settings') {
       const {error} = await this.client.from('user_settings').upsert(owned(write.row), {onConflict: 'user_id'}).abortSignal(scope.signal);
       if (error) throw error;
+      this.settingsReader.invalidate(scope);
     } else if (write.op === 'upsert') {
       if (write.table === 'trades') {
         const {

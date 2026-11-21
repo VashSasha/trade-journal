@@ -308,4 +308,13 @@ describe('Tradovate credential owner isolation', () => {
         expect(unsubscribe).toHaveBeenCalled();
         expect(vi.getTimerCount()).toBe(0);
     });
+    it('does not rewrite the connection metadata when an account snapshot has not changed', async () => {
+        cache('A'); const { service, repo } = setup('A'); await settle();
+        repo.queueConnectionUpserts.mockClear();
+        const current = service.activeConnection()!;
+        service.updateConnectionAccounts(current.id, current.accounts.map(account => ({ ...account })));
+        expect(repo.queueConnectionUpserts).not.toHaveBeenCalled();
+        service.updateConnectionAccounts(current.id, current.accounts.map(account => ({ ...account, name: 'Renamed' })));
+        expect(repo.queueConnectionUpserts).toHaveBeenCalledOnce();
+    });
 });

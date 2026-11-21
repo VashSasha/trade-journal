@@ -38,6 +38,36 @@ describe('permanent trading accounts', () => {
         expect(service.byId().get(2)?.active).toBe(false);
         expect(service.byId().get(3)?.active).toBe(true);
     });
+    it('does not enqueue unchanged metadata and writes only changed accounts', () => {
+        const before = service.all();
+        service.recordAccounts('a', [broker(1), broker(2)]);
+        expect(upsert).not.toHaveBeenCalled(); expect(service.all()).toBe(before);
+        service.recordAccounts('a', [broker(1), { ...broker(2), name: 'Renamed' }]);
+        expect(upsert).toHaveBeenCalledWith([{ ...saved(2), name: 'Renamed' }]);
+    });
+    it('keeps recording balance freshness even when the amount is unchanged', () => {
+        vi.useFakeTimers();
+        try {
+            vi.setSystemTime(new Date('2026-11-21T12:00:00Z'));
+            service.recordBalances('a', [{ accountId: 1, amount: 48000 } as TradovateCashBalance]);
+            expect(upsert).toHaveBeenCalledWith([{ ...saved(1), balanceUpdatedAt: '2026-11-21T12:00:00.000Z' }]);
+        } finally { vi.useRealTimers(); }
+    });
+    it('coalesces unchanged balance heartbeats while immediately saving every changed balance', () => {
+        vi.useFakeTimers();
+        try {
+            const start = Date.parse('2026-11-21T12:00:00Z'); vi.setSystemTime(start);
+            const update = (amount = 48000) => service.recordBalances('a', [{ accountId: 1, amount } as TradovateCashBalance]);
+            update(); expect(upsert).toHaveBeenCalledOnce();
+            for (let seconds = 1; seconds < 60; seconds++) { vi.setSystemTime(start + seconds * 1000); update(); }
+            expect(upsert).toHaveBeenCalledOnce();
+            expect(service.byId().get(1)?.balanceUpdatedAt).toBe('2026-11-21T12:00:59.000Z');
+            vi.setSystemTime(start + 60_000); update(); expect(upsert).toHaveBeenCalledTimes(2);
+            vi.setSystemTime(start + 60_001); update(49000); expect(upsert).toHaveBeenCalledTimes(3);
+            expect(upsert.mock.calls.at(-1)![0][0].lastBalance).toBe(49000);
+            service.hydrate([]); update(49000); expect(upsert).toHaveBeenCalledTimes(4);
+        } finally { vi.useRealTimers(); }
+    });
 
     it('preserves status when absent, but honors explicit deactivation and reactivation', () => {
         service.recordAccounts('a', [broker(1, false), broker(2)]);

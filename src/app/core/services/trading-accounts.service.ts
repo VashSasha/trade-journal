@@ -4,6 +4,8 @@ import { UserDataRepo } from './user-data/user-data.repo';
 import { StoredTradingAccount } from './user-data/user-data.mappers';
 import { CACHE_KEYS, readCache, writeCache } from './user-data/user-data.cache';
 
+const BALANCE_HEARTBEAT_MS = 60_000;
+
 /**
  * Permanent record of every trading account the user has ever synced, with its
  * last-known balance (public.trading_accounts). Connections are transient —
@@ -23,6 +25,7 @@ import { CACHE_KEYS, readCache, writeCache } from './user-data/user-data.cache';
 @Injectable({ providedIn: 'root' })
 export class TradingAccountsService {
     private repo = inject(UserDataRepo);
+    private readonly balanceSavedAt = new Map<number, number>();
 
     // Starts from the offline cache; UserDataService replaces this with the
     // authoritative Supabase rows once the post-login fetch completes.
@@ -58,6 +61,8 @@ export class TradingAccountsService {
 
     /** Replace the store with the authoritative cloud rows (or [] on sign-out). */
     hydrate(rows: StoredTradingAccount[]): void {
+        this.balanceSavedAt.clear();
+        for (const row of rows) this.balanceSavedAt.set(row.accountId, Date.parse(row.balanceUpdatedAt ?? '') || 0);
         this.accountsMap.set(TradingAccountsService.toMap(rows));
         writeCache(CACHE_KEYS.tradingAccounts, rows);
     }
@@ -118,18 +123,39 @@ export class TradingAccountsService {
                 startingBalance: prev?.startingBalance ?? null,
             });
         }
-        this.merge(updates);
+        this.merge(updates, true);
     }
 
-    private merge(updates: StoredTradingAccount[]): void {
+    private merge(updates: StoredTradingAccount[], balanceSnapshot = false): void {
+        const previous = this.accountsMap();
+        // Metadata snapshots often repeat unchanged. Keep balance timestamps
+        // meaningful, but avoid rewriting identical account rows on each fetch.
+        updates = updates.filter(update => {
+            const saved = previous.get(update.accountId);
+            return !saved || (Object.keys(update) as (keyof StoredTradingAccount)[])
+                .some(key => update[key] !== saved[key]);
+        });
         if (updates.length === 0) return;
+        const now = Date.now();
+        const toSave = updates.filter(update => {
+            const saved = previous.get(update.accountId);
+            // Identical WebSocket balances can arrive many times a second. UI
+            // freshness updates immediately; persist unchanged freshness once a
+            // minute. Changed balances/metadata always enter the durable outbox.
+            return !balanceSnapshot || !saved || (Object.keys(update) as (keyof StoredTradingAccount)[])
+                .some(key => key !== 'balanceUpdatedAt' && update[key] !== saved[key])
+                || now - (this.balanceSavedAt.get(update.accountId) ?? 0) >= BALANCE_HEARTBEAT_MS;
+        });
         this.accountsMap.update(map => {
             const next = new Map(map);
             updates.forEach(u => next.set(u.accountId, u));
             return next;
         });
         writeCache(CACHE_KEYS.tradingAccounts, [...this.accountsMap().values()]);
-        this.repo.queueTradingAccountUpserts(updates);
+        if (toSave.length) {
+            this.repo.queueTradingAccountUpserts(toSave);
+            for (const account of toSave) this.balanceSavedAt.set(account.accountId, now);
+        }
     }
 
     private static toMap(rows: StoredTradingAccount[]): Map<number, StoredTradingAccount> {
