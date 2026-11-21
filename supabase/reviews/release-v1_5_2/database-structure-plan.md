@@ -1,6 +1,7 @@
 # ADR: Consolidate duplicated accounting and normalize broker metadata
 
-**Status:** Proposed; no production schema changes applied  
+**Status:** AI accounting implemented and locally rehearsed; production unchanged
+
 **Date:** 2026-11-21  
 **Decision owner:** NVZN application owner
 
@@ -19,6 +20,8 @@ empty tables and shared columns are not sufficient evidence of redundancy.
 The existing backup and scoped restore are recorded in [README.md](README.md).
 Obtain a fresh backup at the eventual cutover if writes have occurred since it.
 This proposal does not authorize deleting rows or dropping tables in production.
+The concrete scripts, test evidence and phased beta cutover are in
+[database-transition-runbook.md](database-transition-runbook.md).
 
 ## Evidence from the live database
 
@@ -131,8 +134,9 @@ Supabase tables. Leave its token budget and transcript-write boundary unchanged.
    silently adds Coach usage to existing report metrics.
 6. Verify exact per-bucket row/counter parity, then retain the old data under
    restricted rollback names during a compatibility window. Deny application
-   writes to the retained copies. These temporary copies mean table count does
-   not fall immediately; the final count is 23 only after retirement.
+   writes to the retained copies. The implementation moves those two tables into
+   a private archive schema: public base tables fall to 23, while total application
+   base tables remain 25 until the snapshots are retired.
 7. A rollback after new writes must split the canonical rows back by bucket,
    including reservations created after cutover. Renaming stale backup tables
    back into place would lose requests and break quota/retry accounting.
@@ -171,6 +175,8 @@ considering an owner-safe composite relationship.
 1. Apply the already locally tested RLS optimization as a separate reviewed change.
    It addresses the live advisor's 36 per-row auth evaluations without changing
    table layout. The proposal and rollback remain unapplied to production.
+   Those files target the pre-consolidation schema: apply them before the AI
+   migration or regenerate/test them afterwards for the new tables and views.
 2. Measure query plans before removing overlapping indexes. The connection-owner
    index has 1,913 recorded scans and is only 16 KiB; its primary-key prefix can
    support owner lookups, but overlap alone does not prove a meaningful win.

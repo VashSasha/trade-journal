@@ -1,0 +1,161 @@
+{
+  "captured_at_utc": "2026-11-21T23:40Z",
+  "project_id": "elbcjsewyqptrckdydha",
+  "production_writes": false,
+  "unrecorded_migration_history": true,
+  "usage": [
+    {
+      "rows": 37,
+      "source": "coach_usage",
+      "row_hash": "4673d9adc9568494d8c20126c835445f",
+      "charged_total": 475
+    },
+    {
+      "rows": 50,
+      "source": "report_usage",
+      "row_hash": "159b91f7f33cf069f7217933aacdc308",
+      "charged_total": 129
+    }
+  ],
+  "policies": [
+    {
+      "cmd": "SELECT",
+      "qual": "(user_id = auth.uid())",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "ai_usage",
+      "policyname": "Users view own AI usage",
+      "with_check": null
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(user_id = auth.uid())",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "live_coach_ai_usage",
+      "policyname": "Users view own Live Coach AI usage",
+      "with_check": null
+    }
+  ],
+  "requests": [
+    {
+      "rows": 481,
+      "source": "coach_requests",
+      "refunded": 6,
+      "reserved": 0,
+      "row_hash": "5c5e0835804c6b3d1819fb5576ffa842",
+      "completed": 475
+    },
+    {
+      "rows": 53,
+      "source": "report_requests",
+      "refunded": 0,
+      "reserved": 0,
+      "row_hash": "f5c977997a57b0393d5091196b69ca71",
+      "completed": 53
+    }
+  ],
+  "routines": [
+    {
+      "routine": "finish_ai_request(uuid,uuid,boolean)",
+      "definition_hash": "d3ed279660991733d7f309e45bf1aee2",
+      "anon_can_execute": false,
+      "security_definer": true,
+      "service_can_execute": true,
+      "signed_in_can_execute": false
+    },
+    {
+      "routine": "finish_live_coach_ai_request(uuid,uuid,boolean)",
+      "definition_hash": "401db120e1d45b610c7e2aaae27b684b",
+      "anon_can_execute": false,
+      "security_definer": true,
+      "service_can_execute": true,
+      "signed_in_can_execute": false
+    },
+    {
+      "routine": "increment_ai_usage(uuid)",
+      "definition_hash": "d54e652869383396be909530f7ebb96b",
+      "anon_can_execute": false,
+      "security_definer": false,
+      "service_can_execute": true,
+      "signed_in_can_execute": false
+    },
+    {
+      "routine": "reserve_ai_request(uuid,uuid)",
+      "definition_hash": "66a96b429054fd176b94e55836f6f8b7",
+      "anon_can_execute": false,
+      "security_definer": true,
+      "service_can_execute": true,
+      "signed_in_can_execute": false
+    },
+    {
+      "routine": "reserve_live_coach_ai_request(uuid,uuid)",
+      "definition_hash": "5bc2efba0d414dd29896811b244ac4c4",
+      "anon_can_execute": false,
+      "security_definer": true,
+      "service_can_execute": true,
+      "signed_in_can_execute": false
+    }
+  ],
+  "constraints": [
+    {
+      "conname": "ai_requests_pkey",
+      "relation": "ai_requests",
+      "definition": "PRIMARY KEY (user_id, id)"
+    },
+    {
+      "conname": "ai_requests_status_check",
+      "relation": "ai_requests",
+      "definition": "CHECK ((status = ANY (ARRAY['reserved'::text, 'completed'::text, 'refunded'::text])))"
+    },
+    {
+      "conname": "ai_requests_user_id_fkey",
+      "relation": "ai_requests",
+      "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    },
+    {
+      "conname": "ai_usage_pkey",
+      "relation": "ai_usage",
+      "definition": "PRIMARY KEY (user_id, day)"
+    },
+    {
+      "conname": "ai_usage_user_id_fkey",
+      "relation": "ai_usage",
+      "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    },
+    {
+      "conname": "live_coach_ai_requests_pkey",
+      "relation": "live_coach_ai_requests",
+      "definition": "PRIMARY KEY (user_id, id)"
+    },
+    {
+      "conname": "live_coach_ai_requests_status_check",
+      "relation": "live_coach_ai_requests",
+      "definition": "CHECK ((status = ANY (ARRAY['reserved'::text, 'completed'::text, 'refunded'::text])))"
+    },
+    {
+      "conname": "live_coach_ai_requests_user_id_fkey",
+      "relation": "live_coach_ai_requests",
+      "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    },
+    {
+      "conname": "live_coach_ai_usage_count_check",
+      "relation": "live_coach_ai_usage",
+      "definition": "CHECK ((count >= 0))"
+    },
+    {
+      "conname": "live_coach_ai_usage_pkey",
+      "relation": "live_coach_ai_usage",
+      "definition": "PRIMARY KEY (user_id, day)"
+    },
+    {
+      "conname": "live_coach_ai_usage_user_id_fkey",
+      "relation": "live_coach_ai_usage",
+      "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    }
+  ],
+  "postgres_version": "17.6",
+  "public_base_tables": 25
+}
