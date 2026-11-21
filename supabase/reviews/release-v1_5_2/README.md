@@ -41,6 +41,16 @@ failed; no PostgreSQL service was started. Do not assume a local Supabase restor
 environment is available. Storage file contents and project secrets/configuration
 remain separate backup tasks.
 
+The first two manual export attempts failed before export at TLS verification:
+the macOS CA bundle does not include Supabase's private database CA. The runner
+now bundles the public root downloaded over HTTPS from the official dashboard's
+configured source, validates its SHA-256 fingerprint, and keeps `verify-full`
+enabled. A credential-free live PostgreSQL connection passed TLS verification
+and reached the expected `no password supplied` authentication error. No password
+was sent in that test. A `psql` preflight now exposes the underlying connection
+error instead of only pg_dumpall's generic initial-connection failure.
+Backup success and restore verification remain unconfirmed until the owner retries.
+
 1. In [Database > Backups](https://supabase.com/dashboard/project/elbcjsewyqptrckdydha/database/backups/scheduled),
    verify the latest successful backup and record its UTC timestamp and recovery
    window. Do not assume the project tier includes backups.

@@ -22,6 +22,7 @@ class BackupSafetyTests(unittest.TestCase):
             calls.append((command, dict(kwargs['env'])))
             self.assertNotIn('private-fixture-password', ' '.join(command))
             self.assertEqual(kwargs['env']['PGSSLMODE'], 'verify-full')
+            self.assertEqual(kwargs['env']['PGSSLROOTCERT'], str(backup.ROOT_CERT))
             self.assertIn('default_transaction_read_only=on', kwargs['env']['PGOPTIONS'])
             for argument in command:
                 if argument.startswith('--file=') and argument != '--file=/dev/null':
@@ -29,10 +30,11 @@ class BackupSafetyTests(unittest.TestCase):
             if '--list' in command:
                 kwargs['stdout'].write(b'fixture archive listing')
         with tempfile.TemporaryDirectory() as tmp, patch.object(backup.subprocess, 'run', side_effect=fake_run):
-            directory = backup.export(self.args(Path(tmp)), {name: name for name in ('pg_dump', 'pg_dumpall', 'pg_restore')}, 'private-fixture-password')
+            directory = backup.export(self.args(Path(tmp)), {name: name for name in ('pg_dump', 'pg_dumpall', 'pg_restore', 'psql')}, 'private-fixture-password')
             manifest = backup.verify(directory)
             self.assertFalse(manifest['restore_tested'])
-            self.assertIn('--no-role-passwords', calls[0][0])
+            self.assertEqual(calls[0][0][0], 'psql')
+            self.assertIn('--no-role-passwords', calls[1][0])
             self.assertTrue(any('--file=/dev/null' in command for command, _ in calls))
             self.assertNotIn('private-fixture-password', (directory / 'manifest.json').read_text())
             (directory / 'database.dump').write_bytes(b'corrupt')
@@ -42,7 +44,7 @@ class BackupSafetyTests(unittest.TestCase):
     def test_failed_export_never_writes_a_success_manifest(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(backup.subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'pg_dumpall')):
             with self.assertRaisesRegex(RuntimeError, 'Backup incomplete'):
-                backup.export(self.args(Path(tmp)), {'pg_dumpall': 'pg_dumpall'}, 'fixture')
+                backup.export(self.args(Path(tmp)), {'psql': 'psql'}, 'fixture')
             self.assertEqual(list(Path(tmp).rglob('manifest.json')), [])
 
     def test_refuses_a_backup_inside_the_repository_before_running_any_commands(self):
@@ -50,6 +52,14 @@ class BackupSafetyTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'outside the repository'):
                 backup.export(self.args(backup.REPO / 'backup-output'), {}, 'fixture')
             run.assert_not_called()
+
+    def test_certificate_matches_the_independently_downloaded_official_root(self):
+        self.assertEqual(backup.verify_root_certificate(), str(backup.ROOT_CERT))
+        with tempfile.TemporaryDirectory() as tmp:
+            invalid = Path(tmp) / 'root.crt'
+            invalid.write_text('not a certificate')
+            with patch.object(backup, 'ROOT_CERT', invalid), self.assertRaises(ValueError):
+                backup.verify_root_certificate()
 
 
 if __name__ == '__main__':

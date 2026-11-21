@@ -12,18 +12,28 @@ import json
 import os
 from pathlib import Path
 import shutil
+import ssl
 import subprocess
 import sys
 
 PROJECT = 'elbcjsewyqptrckdydha'
 REPO = Path(__file__).resolve().parents[1]
+ROOT_CERT = Path(__file__).resolve().parent / 'certs/supabase-root-2021.crt'
+ROOT_CERT_SHA256 = '807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa'
+
+
+def verify_root_certificate():
+    certificate = ssl.PEM_cert_to_DER_cert(ROOT_CERT.read_text())
+    if hashlib.sha256(certificate).hexdigest() != ROOT_CERT_SHA256:
+        raise RuntimeError('The bundled Supabase root certificate failed verification. Nothing was exported.')
+    return str(ROOT_CERT)
 
 
 def find_tools():
     candidates = [Path('/opt/homebrew/opt/postgresql@17/bin')]
     candidates += sorted(Path('/opt/homebrew/Cellar/postgresql@17').glob('*/bin'), reverse=True)
     tools = {}
-    for name in ('pg_dump', 'pg_dumpall', 'pg_restore'):
+    for name in ('pg_dump', 'pg_dumpall', 'pg_restore', 'psql'):
         installed = shutil.which(name)
         tools[name] = installed or next((str(folder / name) for folder in candidates if (folder / name).is_file()), None)
         if not tools[name]:
@@ -65,7 +75,7 @@ def export(args, tools, password):
     env = {key: value for key, value in os.environ.items() if not key.startswith('PG')}
     env.update(PGHOST=args.host, PGPORT=str(args.port), PGUSER=args.user,
                PGDATABASE='postgres', PGPASSWORD=password, PGSSLMODE='verify-full',
-               PGSSLROOTCERT='/etc/ssl/cert.pem', PGCONNECT_TIMEOUT='15',
+               PGSSLROOTCERT=verify_root_certificate(), PGCONNECT_TIMEOUT='15',
                PGAPPNAME='nvzn_readonly_backup', PGOPTIONS='-c default_transaction_read_only=on')
     log = directory / 'export.log'
 
@@ -75,6 +85,11 @@ def export(args, tools, password):
                            stdout=output if output is not None else subprocess.DEVNULL, stderr=errors)
 
     try:
+        print('Checking the secure read-only connection…', flush=True)
+        # Unlike pg_dumpall's initial-connect error, psql reports the underlying
+        # TLS/auth/network problem. No trade or account data is queried here.
+        run([tools['psql'], '-X', '--no-password', '--set=ON_ERROR_STOP=1',
+             '--command=SELECT current_setting(\'default_transaction_read_only\');'])
         print('Exporting database roles (passwords excluded)…', flush=True)
         run([tools['pg_dumpall'], '--roles-only', '--no-role-passwords', '--no-password',
              '--database=postgres', '--file=' + str(directory / 'roles.sql.partial')])
@@ -107,6 +122,9 @@ def export(args, tools, password):
     except (subprocess.CalledProcessError, OSError) as error:
         # Keep partial output for diagnosis, but never label it a usable backup.
         print('\nExport did not complete. Private diagnostic log: ' + str(log), file=sys.stderr)
+        if log.exists():
+            details = log.read_text(errors='replace')[-4000:].replace(password, '[REDACTED]')
+            if details.strip(): print(details.strip(), file=sys.stderr)
         raise RuntimeError('Backup incomplete; live database changes must remain blocked.') from error
     finally:
         env.pop('PGPASSWORD', None)
@@ -127,6 +145,7 @@ def main():
         print('Archive checksums match. Restore rehearsal is still pending.')
         return
     tools = find_tools()
+    verify_root_certificate()
     if args.check_tools:
         print('All PostgreSQL backup clients are available.')
         return
