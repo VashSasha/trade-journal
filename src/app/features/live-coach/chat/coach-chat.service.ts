@@ -33,6 +33,9 @@ export class CoachChatService {
     readonly conversationTitle = signal<string | null>(null);
     readonly turns = signal<CoachChatTurn[]>([]);
     readonly voiceMessages = signal<CoachVoiceMessage[]>([]);
+    readonly hasEarlierVoice = signal(false);
+    readonly loadingEarlier = signal(false);
+    readonly historyError = signal<string | null>(null);
     readonly voiceActive = signal(false);
     readonly draft = signal('');
     readonly replyTo = signal<CoachChatObservation | null>(null);
@@ -52,7 +55,7 @@ export class CoachChatService {
     readonly allowanceLoading = signal(false);
     readonly canReview = computed(() => !!this.session.userId() && !this.access.demo());
     readonly canReply = computed(() => this.canReview() && this.access.canAct('ai')
-        && !this.voiceActive() && !this.pending() && !this.busy() && !this.loading() && !this.loadFailed() && !this.deleting());
+        && !this.voiceActive() && !this.pending() && !this.busy() && !this.loading() && !this.loadingEarlier() && !this.loadFailed() && !this.deleting());
     readonly accountIds = computed(() => this.filters.filters().accountSelectionActive ? [...this.filters.filters().accountIds] : null);
     readonly dataReady = this.data.dataLoaded;
     private generation = 0;
@@ -75,6 +78,7 @@ export class CoachChatService {
                 this.cancel(false); this.invalidateConversations(); this.invalidateAllowance();
                 this.conversations.set([]); this.conversationId.set(null); this.turns.set([]); this.voiceMessages.set([]); this.draft.set('');
                 this.conversationTitle.set(null); this.selectionInitialized = false;
+                this.hasEarlierVoice.set(false); this.loadingEarlier.set(false); this.historyError.set(null);
                 this.loadFailed.set(false); this.notice.set(null); this.storageWarning.set(false);
                 this.pending.set(null); this.replyTo.set(null); this.error.set(null); this.listError.set(null); this.allowance.set(null);
                 this.loading.set(false); this.listing.set(false); this.hasMore.set(false); this.deleting.set(false);
@@ -179,6 +183,7 @@ export class CoachChatService {
         this.cancel(false); this.conversationId.set(null); this.turns.set([]); this.voiceMessages.set([]); this.draft.set('');
         this.pending.set(null); this.replyTo.set(null); this.error.set(null); this.loading.set(false);
         this.conversationTitle.set(null); this.loadFailed.set(false); this.notice.set(null);
+        this.hasEarlierVoice.set(false); this.loadingEarlier.set(false); this.historyError.set(null);
         this.selectionInitialized = true;
     }
 
@@ -192,6 +197,7 @@ export class CoachChatService {
 
     async open(id: string): Promise<void> {
         if (!this.canReview() || this.voiceActive() || this.busy() || this.deleting() || !id) return;
+        if (this.loading() && id === this.conversationId()) return;
         const same = id === this.conversationId();
         const restoreDay = !same || this.loadFailed();
         this.cancel(false);
@@ -199,6 +205,7 @@ export class CoachChatService {
         const scope = this.access.capture(), revision = this.generation;
         this.conversationId.set(id); this.turns.set([]); this.voiceMessages.set([]); this.error.set(null); this.loading.set(true);
         this.conversationTitle.set(null); this.loadFailed.set(false); this.notice.set(null);
+        this.hasEarlierVoice.set(false); this.loadingEarlier.set(false); this.historyError.set(null);
         if (!same) { this.draft.set(''); this.pending.set(null); this.replyTo.set(null); }
         try {
             // Read the parent and its bounded history together: an empty chat is not a deleted chat.
@@ -206,11 +213,13 @@ export class CoachChatService {
                 let read = this.client.from('coach_conversations')
                 .select('id,title,coach_chat_turns(id,conversation_id,prompt,answer,context,created_at)' + (withVoice ? ',coach_voice_messages(session_id,item_id,role,content,interrupted,context,created_at)' : ''))
                 .eq('user_id', scope.userId).eq('id', id)
-                .order('created_at', { referencedTable: 'coach_chat_turns' })
-                .order('id', { referencedTable: 'coach_chat_turns' })
+                .order('created_at', { referencedTable: 'coach_chat_turns', ascending: false })
+                .order('id', { referencedTable: 'coach_chat_turns', ascending: false })
                 .limit(100, { referencedTable: 'coach_chat_turns' });
-                if (withVoice) read = read.order('created_at', { referencedTable: 'coach_voice_messages' })
-                    .order('item_id', { referencedTable: 'coach_voice_messages' }).limit(200, { referencedTable: 'coach_voice_messages' });
+                if (withVoice) read = read.order('created_at', { referencedTable: 'coach_voice_messages', ascending: false })
+                    .order('item_id', { referencedTable: 'coach_voice_messages', ascending: false })
+                    .order('session_id', { referencedTable: 'coach_voice_messages', ascending: false })
+                    .limit(201, { referencedTable: 'coach_voice_messages' });
                 return read.abortSignal(this.signal(scope)).maybeSingle();
             };
             let result = await query(true);
@@ -228,8 +237,10 @@ export class CoachChatService {
                 this.notice.set('That chat is no longer available. Start a new chat or choose another from Saved chats.');
                 return;
             }
-            this.turns.set(data.coach_chat_turns as CoachChatTurn[]);
-            this.voiceMessages.set((data.coach_voice_messages ?? []) as CoachVoiceMessage[]);
+            this.turns.set([...data.coach_chat_turns].reverse());
+            const voice = data.coach_voice_messages ?? [];
+            this.hasEarlierVoice.set(voice.length > 200);
+            this.voiceMessages.set(voice.slice(0, 200).reverse());
             this.conversationTitle.set(data.title);
             this.rememberSelection(id);
             const latest = [...this.turns(), ...this.voiceMessages()].sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '')).at(-1);
@@ -244,11 +255,42 @@ export class CoachChatService {
         finally { if (this.current(scope) && revision === this.generation) this.loading.set(false); }
     }
 
+    /** Keyset pagination keeps old voice transcripts accessible without loading an entire chat. */
+    async loadEarlierVoice(): Promise<void> {
+        const id = this.conversationId(), cursor = this.voiceMessages()[0];
+        if (!id || !cursor || !this.canReview() || !this.hasEarlierVoice() || this.loadingEarlier()
+            || this.loading() || this.busy() || this.voiceActive() || this.deleting()) return;
+        const scope = this.access.capture(), revision = this.generation;
+        this.loadingEarlier.set(true); this.historyError.set(null);
+        // Provider item IDs are text: quote filter values rather than interpolating raw IDs.
+        const time = JSON.stringify(cursor.created_at), item = JSON.stringify(cursor.item_id), session = JSON.stringify(cursor.session_id);
+        try {
+            const { data, error } = await this.client.from('coach_voice_messages')
+                .select('session_id,item_id,role,content,interrupted,context,created_at')
+                .eq('user_id', scope.userId).eq('conversation_id', id)
+                .or(`created_at.lt.${time},and(created_at.eq.${time},item_id.lt.${item}),and(created_at.eq.${time},item_id.eq.${item},session_id.lt.${session})`)
+                .order('created_at', { ascending: false }).order('item_id', { ascending: false })
+                .order('session_id', { ascending: false }).limit(201).abortSignal(this.signal(scope));
+            if (!this.current(scope) || revision !== this.generation) return;
+            if (error) throw error;
+            const rows = (data ?? []) as CoachVoiceMessage[];
+            this.hasEarlierVoice.set(rows.length > 200);
+            const existing = new Set(this.voiceMessages().map(message => `${message.session_id}:${message.item_id}`));
+            this.voiceMessages.update(messages => [...rows.slice(0, 200).reverse()
+                .filter(message => !existing.has(`${message.session_id}:${message.item_id}`)), ...messages]);
+        } catch {
+            if (this.current(scope) && revision === this.generation) this.historyError.set('Could not load earlier voice messages. Please retry.');
+        } finally {
+            if (this.current(scope) && revision === this.generation) this.loadingEarlier.set(false);
+        }
+    }
+
     async send(retry = false): Promise<void> {
-        if (this.voiceActive() || !this.canReview() || !this.access.canAct('ai') || this.busy() || this.loading() || this.loadFailed() || this.deleting()) return;
+        if (this.voiceActive() || !this.canReview() || !this.access.canAct('ai') || this.busy() || this.loading() || this.loadingEarlier() || this.loadFailed() || this.deleting()) return;
         this.selectionInitialized = true;
         const message = this.draft().trim();
         if (!retry && (!message || message.length > 1000 || this.pending())) return;
+        if (!retry && !validTradingDay(this.day())) { this.error.set('Choose a valid trading day before sending.'); return; }
         const scope = this.access.capture();
         const request = retry ? this.pending() : { conversationId: this.conversationId() ?? crypto.randomUUID(), turnId: crypto.randomUUID(), message,
             context: { ...captureChatContext(this.trades.trades(), scope.userId, this.day(), this.accountIds(), this.dataReady()),
@@ -325,7 +367,7 @@ export class CoachChatService {
 
     /** The voice UI holds voiceActive while creating/using this shared conversation. */
     async prepareVoice(signal: AbortSignal): Promise<{ conversationId: string; context: CoachChatRequest['context'] }> {
-        if (!this.canReview() || !this.access.canAct('ai') || this.pending() || this.busy() || this.loading() || this.loadFailed() || this.deleting())
+        if (!this.canReview() || !this.access.canAct('ai') || this.pending() || this.busy() || this.loading() || this.loadingEarlier() || this.loadFailed() || this.deleting())
             throw new Error('Finish the current chat action before starting voice.');
         const scope = this.access.capture();
         const context = { ...captureChatContext(this.trades.trades(), scope.userId, this.day(), this.accountIds(), this.dataReady()),
@@ -370,4 +412,9 @@ export class CoachChatService {
             return await Promise.race([request(), cancelled]);
         } finally { signal.removeEventListener('abort', abort); }
     }
+}
+
+function validTradingDay(day: string): boolean {
+    return /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(Date.parse(day))
+        && new Date(day).toISOString().slice(0, 10) === day;
 }

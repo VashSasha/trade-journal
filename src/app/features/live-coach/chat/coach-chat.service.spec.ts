@@ -13,7 +13,7 @@ import { CoachChatService } from './coach-chat.service';
 import { CoachHistoryService } from '../history/coach-history.service';
 
 const answer = { meaning: 'Review sizing.', evidence: 'No saved history for this selection.', nextStep: 'Write your session plan.' };
-interface Call { table: string; operation: string; filters: Record<string, unknown>; body?: any; columns?: string; }
+interface Call { table: string; operation: string; filters: Record<string, unknown>; body?: any; columns?: string; orders?: any[]; limits?: any[]; }
 function setup() {
     const userId = signal<string | null>('owner'), demo = signal(false), allowed = signal(true);
     let controller = new AbortController();
@@ -25,7 +25,9 @@ function setup() {
     const from = vi.fn((table: string) => {
         const call: Call = { table, operation: 'select', filters: {} };
         const query = {
-            select: (columns: string) => { call.columns = columns; return query; }, order: () => query, limit: () => query, maybeSingle: () => query,
+            select: (columns: string) => { call.columns = columns; return query; },
+            order: (column: string, options: any) => { (call.orders ??= []).push({ column, ...options }); return query; },
+            limit: (count: number, options: any) => { (call.limits ??= []).push({ count, ...options }); return query; }, maybeSingle: () => query,
             or: (cursor: string) => { call.filters['cursor'] = cursor; return query; },
             eq: (key: string, value: unknown) => { call.filters[key] = value; return query; },
             upsert: (body: any, options: any) => { expect(options.ignoreDuplicates).toBe(true); call.body = body; call.operation = 'upsert'; return query; },
@@ -66,6 +68,20 @@ function setup() {
 beforeEach(() => localStorage.clear());
 afterEach(() => { TestBed.resetTestingModule(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe('Ask Coach state', () => {
+    it('shares an in-flight open of the same chat rather than sending duplicate history reads', async () => {
+        const { service, calls, holdRead } = setup();
+        const done = holdRead('coach_conversations'); const opening = service.open('thread');
+        await service.open('thread');
+        expect(calls).toHaveLength(1);
+        done({ data: { id: 'thread', title: 'Saved', coach_chat_turns: [] }, error: null }); await opening;
+        expect(service.loading()).toBe(false);
+    });
+    it.each(['', '2026-02-30', 'not-a-day'])('rejects an invalid trading day before creating a chat or spending quota: %s', async day => {
+        const { service, calls, askCoach } = setup();
+        service.day.set(day); service.draft.set('Review my day.'); await service.send();
+        expect(service.error()).toContain('valid trading day');
+        expect(calls).toEqual([]); expect(askCoach).not.toHaveBeenCalled(); expect(service.pending()).toBeNull();
+    });
     it('restores the day of a voice-only chat and locks switching/deletion while talking', async () => {
         const { service, holdRead, calls } = setup();
         const done = holdRead('coach_conversations'); const loading = service.open('voice-chat');
@@ -171,6 +187,57 @@ describe('Ask Coach state', () => {
         await vi.advanceTimersByTimeAsync(45_001); await running;
         expect(service.busy()).toBe(false); expect(service.error()).toContain('timed out');
         expect(service.pending()).not.toBeNull(); expect(service.turns()).toEqual([]);
+    });
+});
+
+describe('earlier voice transcript history', () => {
+    const message = (index: number) => ({ session_id: 'a0000000-0000-4000-8000-000000000001', item_id: `item-${String(index).padStart(4, '0')}`,
+        role: 'user', content: `Message ${index}`, interrupted: false, created_at: '2026-11-21T12:00:00Z',
+        context: { tradeDate: '2026-11-21', capturedAt: '2026-11-21T12:00:00Z', accountIds: null, dataReady: false, summary: null } });
+    async function openLatest(test: ReturnType<typeof setup>) {
+        const done = test.holdRead('coach_conversations'); const opening = test.service.open('thread');
+        done({ data: { id: 'thread', title: 'Voice', coach_chat_turns: [],
+            coach_voice_messages: Array.from({ length: 201 }, (_, index) => message(300 - index)) }, error: null });
+        await opening;
+    }
+    it('opens the newest page and loads earlier messages by owner-scoped stable cursor', async () => {
+        const test = setup(); await openLatest(test);
+        const { service, calls, setRows, askCoach } = test;
+        expect(service.voiceMessages()[0].item_id).toBe('item-0101'); expect(service.voiceMessages().at(-1)?.item_id).toBe('item-0300');
+        expect(service.hasEarlierVoice()).toBe(true);
+        expect(calls[0].orders).toContainEqual({ column: 'created_at', referencedTable: 'coach_voice_messages', ascending: false });
+        expect(calls[0].limits).toContainEqual({ count: 201, referencedTable: 'coach_voice_messages' });
+        setRows([message(100), message(99)]); await service.loadEarlierVoice();
+        expect(service.voiceMessages()).toHaveLength(202); expect(service.voiceMessages()[0].item_id).toBe('item-0099');
+        expect(service.hasEarlierVoice()).toBe(false);
+        expect(calls[1]).toMatchObject({ table: 'coach_voice_messages', filters: { user_id: 'owner', conversation_id: 'thread' } });
+        expect(calls[1].filters['cursor']).toContain('session_id.lt.');
+        expect(askCoach).not.toHaveBeenCalled();
+    });
+    it('retains loaded history on failure, suppresses duplicate loads, and retries without generating AI', async () => {
+        const test = setup(); await openLatest(test);
+        const { service, holdRead, calls, setRows } = test;
+        const done = holdRead('coach_voice_messages'); const older = service.loadEarlierVoice();
+        await service.loadEarlierVoice(); expect(calls).toHaveLength(2);
+        service.draft.set('Do not send during pagination'); await service.send();
+        expect(service.canReply()).toBe(false);
+        done({ data: null, error: new Error('offline') }); await older;
+        expect(service.historyError()).toContain('earlier'); expect(service.voiceMessages()).toHaveLength(200);
+        expect(service.loadingEarlier()).toBe(false); expect(service.hasEarlierVoice()).toBe(true);
+        setRows([message(100)]); await service.loadEarlierVoice();
+        expect(service.historyError()).toBeNull(); expect(service.voiceMessages()).toHaveLength(201);
+    });
+    it('discards late earlier-history responses after a new conversation or an owner change', async () => {
+        const test = setup(); await openLatest(test);
+        const done = test.holdRead('coach_voice_messages'); const older = test.service.loadEarlierVoice();
+        await Promise.resolve(); test.service.newConversation();
+        done({ data: [message(100)], error: null }); await older;
+        expect(test.service.voiceMessages()).toEqual([]); expect(test.service.loadingEarlier()).toBe(false);
+        await openLatest(test);
+        const finish = test.holdRead('coach_voice_messages'); const privateRead = test.service.loadEarlierVoice();
+        await Promise.resolve(); test.switchUser('other');
+        finish({ data: [message(100)], error: null }); await privateRead;
+        expect(test.service.voiceMessages()).toEqual([]); expect(test.service.hasEarlierVoice()).toBe(false);
     });
 });
 

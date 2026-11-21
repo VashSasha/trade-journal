@@ -40,6 +40,7 @@ describe('floating Live Coach', () => {
         const chat = { canReview: history.canReview, access: { canAct: () => paid(), demo },
             conversations: signal([{ id: 'saved-chat', title: 'My session', created_at: '2026-09-28' }]), conversationId: signal<string | null>(null),
             busy: signal(false), deleting: signal(false), loading: signal(false), listing: signal(false), hasMore: signal(false),
+            hasEarlierVoice: signal(false), loadingEarlier: signal(false), historyError: signal(null), loadEarlierVoice: vi.fn(),
             listError: signal<string | null>(null), error: signal(null), pending: signal(null), turns: signal([]), voiceMessages: signal([]), voiceActive: signal(false), draft: signal(''),
             replyTo: signal(null), reply: vi.fn(() => true), canReply: signal(true), resume: vi.fn(),
             loadFailed: signal(false), notice: signal(null), storageWarning: signal(false), conversationTitle: signal<string | null>(null),
