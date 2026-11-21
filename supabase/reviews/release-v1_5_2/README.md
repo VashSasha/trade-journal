@@ -11,6 +11,36 @@ creation/listing. The dashboard browser requires sign-in. A successful backup
 timestamp, location and restore test have **not** been verified. Do not promote or
 execute the SQL proposals until this gate is satisfied.
 
+The owner confirmed this project uses the Free plan without platform backups.
+PostgreSQL 17 backup clients are now installed and their versions verified. The
+local runner can create an independent export without Docker or a plan upgrade:
+
+```sh
+python3 scripts/backup-supabase.py
+```
+
+Run this in your own Terminal. It prompts for the database password with echo
+disabled; no password is placed in command arguments or saved files. Desktop
+automation cannot open Terminal, so the owner must start this command. It uses
+the saved project's session-pooler address, verifies the TLS certificate, and sets
+connections read-only. Output defaults to `~/.nvzn-backups/` outside the repository
+with private directory/file permissions.
+
+The runner exports a consistent full-database custom archive and a separate roles
+export without role passwords. It reads/decompresses the entire archive, lists
+its contents and records SHA-256 checksums. A failed command leaves only partial
+output and no successful manifest. Unit tests cover read-only/TLS settings,
+credential handling, corruption detection, failure handling and repository-path
+rejection. The runner has **not yet been run with production credentials**.
+
+An archive that passes those checks is still marked `restore_tested: false`.
+Restoring Supabase's managed schemas/extensions requires a compatible isolated
+environment; archive readability alone does not satisfy the restore-test gate.
+Homebrew installed working backup binaries, but its background-service setup
+failed; no PostgreSQL service was started. Do not assume a local Supabase restore
+environment is available. Storage file contents and project secrets/configuration
+remain separate backup tasks.
+
 1. In [Database > Backups](https://supabase.com/dashboard/project/elbcjsewyqptrckdydha/database/backups/scheduled),
    verify the latest successful backup and record its UTC timestamp and recovery
    window. Do not assume the project tier includes backups.
