@@ -2,14 +2,37 @@
 
 Reviewed the connected NVZN production project (`elbcjsewyqptrckdydha`) on
 2026-11-21 using read-only schema, aggregate-data, statistics and advisor queries.
-**No database changes, deployments, backups or restores were performed.**
+**No production database changes or deployments were performed.** A manual backup
+and a scoped local restore rehearsal have now completed.
 
-## Backup gate: NOT YET SATISFIED
+## Backup status: archive verified; application restore rehearsal passed
 
-The connected Supabase tools can inspect the database but do not expose backup
-creation/listing. The dashboard browser requires sign-in. A successful backup
-timestamp, location and restore test have **not** been verified. Do not promote or
-execute the SQL proposals until this gate is satisfied.
+The successful backup was created on 2026-11-21 at 23:07 UTC (5:07 PM Chicago).
+It is stored privately outside Git at
+`~/.nvzn-backups/elbcjsewyqptrckdydha-20261121T230718.777864Z/`.
+The archive is 7,046,164 bytes; its SHA-256 is
+`a7968e35aa6e502cdf5c7f7bdee5284ec13ab03610dd56cf91ff1505877dccfd`.
+The archive, roles export and listing checksums were independently rechecked.
+The export log contains no warnings. Directory permissions are `0700`.
+
+A private local PostgreSQL 17 cluster restored 64 tables, including all 25 public
+tables, 9,026 trades and 18 auth users. All 19,920 restored rows matched counts
+read from the same archive. Two-owner trade isolation passed before and after the
+policy proposal; signup still created a profile after the function-grant change.
+The rollback restored all public policy definitions exactly. Test-only signup
+data was rolled back, the local server was stopped, and production was untouched.
+
+Evidence: `restore-rehearsal-231202/restore-report.json` inside that private backup
+directory, tied to the archive checksum and the tested SQL-file checksums. No
+private records or database dumps are committed to this repository.
+
+Limits: the local rehearsal excluded the unavailable `supabase_vault` extension
+and its schema (the archive contains zero Vault secret rows). Managed role grantor
+attribution was normalized for the local cluster; original role definitions are
+preserved in the backup. This is not a complete hosted Supabase stack rehearsal.
+Storage file contents, project configuration/secrets and an encrypted off-device
+backup remain separate tasks before destructive cleanup. No table or column
+deletion is authorized by these checks.
 
 The owner confirmed this project uses the Free plan without platform backups.
 PostgreSQL 17 backup clients are now installed and their versions verified. The
@@ -31,15 +54,14 @@ export without role passwords. It reads/decompresses the entire archive, lists
 its contents and records SHA-256 checksums. A failed command leaves only partial
 output and no successful manifest. Unit tests cover read-only/TLS settings,
 credential handling, corruption detection, failure handling and repository-path
-rejection. The runner has **not yet been run with production credentials**.
+rejection. The owner entered credentials locally to produce the successful export.
 
-An archive that passes those checks is still marked `restore_tested: false`.
-Restoring Supabase's managed schemas/extensions requires a compatible isolated
-environment; archive readability alone does not satisfy the restore-test gate.
-Homebrew installed working backup binaries, but its background-service setup
-failed; no PostgreSQL service was started. Do not assume a local Supabase restore
-environment is available. Storage file contents and project secrets/configuration
-remain separate backup tasks.
+The archive manifest retains `restore_tested: false` for a complete hosted-stack
+restore; the separate report records the scoped application restore result.
+`backup-supabase.py --verify <backup-directory>` checks archive hashes and reports
+the scoped rehearsal only when its evidence matches this archive. Homebrew's
+missing resource links were repaired for the test. No background system service
+was installed or left running.
 
 The first two manual export attempts failed before export at TLS verification:
 the macOS CA bundle does not include Supabase's private database CA. The runner
@@ -49,7 +71,7 @@ enabled. A credential-free live PostgreSQL connection passed TLS verification
 and reached the expected `no password supplied` authentication error. No password
 was sent in that test. A `psql` preflight now exposes the underlying connection
 error instead of only pg_dumpall's generic initial-connection failure.
-Backup success and restore verification remain unconfirmed until the owner retries.
+The corrected runner produced the verified export described above.
 
 1. In [Database > Backups](https://supabase.com/dashboard/project/elbcjsewyqptrckdydha/database/backups/scheduled),
    verify the latest successful backup and record its UTC timestamp and recovery
@@ -155,8 +177,9 @@ build or deployment was run.
 ## Promoting the SQL proposal
 
 The SQL files are deliberately outside `supabase/migrations/`, so `db push` cannot
-apply them accidentally. They were prepared from the actual policies/grants, but
-have **not** been executed or integration-tested in a database.
+apply them accidentally. They were prepared from actual policies/grants and
+tested, including rollback, against the isolated restored database. They have
+**not** been applied to production.
 
 After the backup gate and staging tests pass, compare the current policies with
 the captured expressions, promote the reviewed script to the next migration
