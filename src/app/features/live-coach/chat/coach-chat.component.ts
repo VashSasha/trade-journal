@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { afterNextRender, ChangeDetectionStrategy, Component, computed, effect, ElementRef, HostListener, inject, Injector, input, signal, untracked, viewChild } from '@angular/core';
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, effect, ElementRef, HostListener, inject, Injector, input, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { LiveCoachAnswerComponent } from '../live-coach-answer.component';
@@ -56,6 +56,7 @@ export class CoachChatComponent {
     private readonly messageInput = viewChild<ElementRef<HTMLTextAreaElement>>('messageInput');
     private readonly context = viewChild<ElementRef<HTMLDetailsElement>>('context');
     private readonly injector = inject(Injector);
+    private readonly destroyRef = inject(DestroyRef);
     constructor() {
         effect(() => { if (!this.visible()) untracked(() => { void this.voice.end('Voice ended because the chat was closed.'); }); });
         effect(() => {
@@ -77,6 +78,22 @@ export class CoachChatComponent {
     trackScroll(element: HTMLElement): void { this.following.set(element.scrollHeight - element.scrollTop - element.clientHeight < 80); }
     latest(): void { const element = this.scroll()?.nativeElement; if (element) element.scrollTop = element.scrollHeight; this.following.set(true); }
     send(): void { this.following.set(true); void this.chat.send(); }
+    async loadEarlier(): Promise<void> {
+        const id = this.chat.conversationId();
+        const element = this.scroll()?.nativeElement;
+        const height = element?.scrollHeight ?? 0, top = element?.scrollTop ?? 0;
+        this.following.set(false);
+        await this.chat.loadEarlierVoice();
+        if (this.destroyRef.destroyed || id !== this.chat.conversationId()) return;
+        afterNextRender(() => {
+            if (element?.isConnected) element.scrollTop = top + element.scrollHeight - height;
+        }, { injector: this.injector });
+    }
+    messageKeydown(event: KeyboardEvent): void {
+        if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+        if (!this.chat.canReply() || !this.chat.day() || !this.chat.draft().trim()) return;
+        event.preventDefault(); this.send();
+    }
     closeContext(event: Event): void {
         const element = this.context()?.nativeElement;
         if (!element?.open) return;

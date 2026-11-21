@@ -12,8 +12,10 @@ function setup() {
     const ai = signal(true);
     const chat = { access: { canAct: () => ai(), demo: () => false }, conversations: signal([]), conversationId: signal<string | null>(null),
         busy: signal(false), deleting: signal(false), loading: signal(false), listing: signal(false), hasMore: signal(false),
+        hasEarlierVoice: signal(false), loadingEarlier: signal(false), historyError: signal<string | null>(null), voiceActive: signal(false), loadEarlierVoice: vi.fn(async () => {}),
         listError: signal(null), error: signal(null), pending: signal(null), turns: signal<CoachChatTurn[]>([]), voiceMessages: signal<CoachVoiceMessage[]>([]), draft: signal(''),
-        replyTo: signal<CoachChatObservation | null>(null), reply: vi.fn(() => true), canReply: signal(true),
+        replyTo: signal<CoachChatObservation | null>(null), reply: vi.fn(() => true),
+        canReply: (): boolean => ai() && !chat.loading() && !chat.loadFailed() && !chat.deleting() && !chat.pending() && !chat.loadingEarlier(),
         loadFailed: signal(false), notice: signal<string | null>(null), storageWarning: signal(false),
         day: signal('2026-09-28'), accountIds: signal(null), dataReady: signal(false), allowance: signal({ day: '2026-09-28', remaining: 26 }),
         send: vi.fn(), remove: vi.fn(), refreshAllowance: vi.fn(), invalidateAllowance: vi.fn(), open: vi.fn(), newConversation: vi.fn(), cancel: vi.fn() };
@@ -30,6 +32,32 @@ function setup() {
 }
 afterEach(() => TestBed.resetTestingModule());
 describe('Ask Coach interface', () => {
+    it('sends with Enter while preserving Shift+Enter and input-method composition', () => {
+        const { root, chat } = setup(); chat.draft.set('Review this session.');
+        const input = root.querySelector('textarea')!;
+        const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+        input.dispatchEvent(enter); expect(enter.defaultPrevented).toBe(true); expect(chat.send).toHaveBeenCalledOnce();
+        for (const options of [{ shiftKey: true }, { isComposing: true }, { ctrlKey: true }]) {
+            const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...options });
+            input.dispatchEvent(event); expect(event.defaultPrevented).toBe(false);
+        }
+        expect(chat.send).toHaveBeenCalledOnce();
+        chat.loading.set(true); input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        expect(chat.send).toHaveBeenCalledOnce();
+    });
+    it('checks for a saved answer without retrying generation', () => {
+        const { fixture, button, chat } = setup();
+        chat.conversationId.set('thread'); chat.pending.set({ message: 'Review', context: { tradeDate: '2026-09-28', accountIds: null } } as any);
+        fixture.detectChanges(); button('Check saved answer').click();
+        expect(chat.open).toHaveBeenCalledWith('thread'); expect(chat.send).not.toHaveBeenCalled();
+    });
+    it('offers earlier voice messages with a retryable loading error', async () => {
+        const { fixture, root, button, chat } = setup();
+        chat.hasEarlierVoice.set(true); chat.historyError.set('Could not load earlier voice messages. Please retry.');
+        fixture.detectChanges(); expect(root.querySelector('[role="alert"]')?.textContent).toContain('earlier');
+        button('Load earlier voice messages').click(); await fixture.whenStable();
+        expect(chat.loadEarlierVoice).toHaveBeenCalledOnce(); expect(chat.send).not.toHaveBeenCalled();
+    });
     it('keeps idle voice in the composer and active transcripts in the conversation', () => {
         const { fixture, root, voice } = setup();
         expect(root.querySelector('.coach-chat__composer app-coach-voice')).not.toBeNull();

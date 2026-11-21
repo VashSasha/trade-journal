@@ -1,5 +1,11 @@
 <div class="coach-chat">
     <div #scroll class="coach-chat__scroll" (scroll)="trackScroll(scroll)">
+        @if (chat.hasEarlierVoice()) {
+            <div class="coach-chat__actions">
+                <button type="button" (click)="loadEarlier()" [disabled]="chat.loadingEarlier() || chat.loading() || chat.busy() || chat.voiceActive() || chat.deleting()">{{ chat.loadingEarlier() ? 'Loading earlier messages…' : 'Load earlier voice messages' }}</button>
+            </div>
+        }
+        @if (chat.historyError()) { <p class="coach-chat__notice" role="alert">{{ chat.historyError() }}</p> }
         @if (chat.loading()) { <p class="coach-chat__hint" role="status">Loading chat…</p> }
         @if (chat.notice()) { <p class="coach-chat__notice" role="status">{{ chat.notice() }}</p> }
         @if (chat.storageWarning()) { <p class="coach-chat__hint" role="status">This browser couldn’t remember your selection. Your saved chats are still available in Saved chats.</p> }
@@ -82,6 +88,9 @@
         }
         @if (chat.pending() && !chat.busy()) {
             <div class="coach-chat__actions">
+                @if (chat.conversationId()) {
+                    <button type="button" (click)="chat.open(chat.conversationId()!)" [disabled]="chat.loading() || chat.deleting()">Check saved answer</button>
+                }
                 <button type="button" (click)="chat.send(true)" [disabled]="!chat.access.canAct('ai') || chat.loading()">Retry</button>
                 <button type="button" (click)="chat.discardPending()">Edit message</button>
             </div>
@@ -100,6 +109,7 @@
             }
             <label for="coach-chat-message" class="coach-chat__sr">Message Coach</label>
             <textarea #messageInput id="coach-chat-message" name="message" rows="2" maxlength="1000" placeholder="Message Coach…"
+                (keydown)="messageKeydown($event)"
                 [ngModel]="chat.draft()" (ngModelChange)="chat.draft.set($event)" [disabled]="!!chat.pending()" required></textarea>
             <div class="coach-chat__composer-tools">
                 <details #context class="coach-chat__scope" (keydown.escape)="closeContext($event)">
@@ -119,7 +129,7 @@
                     </button>
                 } @else {
                     <button class="coach-chat__send" type="submit" aria-label="Send message" title="Send message"
-                            [disabled]="!!chat.pending() || chat.loading() || chat.loadFailed() || chat.deleting() || !chat.day() || !chat.draft().trim()">
+                            [disabled]="!chat.canReply() || !chat.day() || !chat.draft().trim()">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
                     </button>
                 }
