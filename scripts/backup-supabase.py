@@ -63,6 +63,21 @@ def verify(directory):
     return manifest
 
 
+def verified_application_restore(directory, manifest):
+    for path in sorted(Path(directory).glob('restore-rehearsal*/restore-report.json'), reverse=True):
+        try:
+            report = json.loads(path.read_text())
+            if (report.get('project') == PROJECT
+                    and report.get('status') == 'application_restore_verified'
+                    and report.get('archive_sha256') == manifest['files']['database.dump']['sha256']
+                    and report.get('production_writes') is False
+                    and report.get('local_server_stopped') is True):
+                return report
+        except (ValueError, OSError, KeyError):
+            continue
+    return None
+
+
 def export(args, tools, password):
     root = args.output.resolve()
     if root == REPO or REPO in root.parents:
@@ -141,8 +156,12 @@ def main():
     args = parser.parse_args()
     os.umask(0o077)
     if args.verify:
-        verify(args.verify)
-        print('Archive checksums match. Restore rehearsal is still pending.')
+        manifest = verify(args.verify)
+        if verified_application_restore(args.verify, manifest):
+            print('Archive checksums match. Application restore rehearsal passed.')
+            print('Supabase Vault and external files/configuration were not tested.')
+        else:
+            print('Archive checksums match. Restore rehearsal is still pending.')
         return
     tools = find_tools()
     verify_root_certificate()

@@ -61,6 +61,21 @@ class BackupSafetyTests(unittest.TestCase):
             with patch.object(backup, 'ROOT_CERT', invalid), self.assertRaises(ValueError):
                 backup.verify_root_certificate()
 
+    def test_restore_evidence_must_match_this_archive_and_record_a_stopped_local_server(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); folder = root / 'restore-rehearsal-fixture'; folder.mkdir()
+            path = folder / 'restore-report.json'
+            manifest = {'files': {'database.dump': {'sha256': 'expected-checksum'}}}
+            report = {'project': backup.PROJECT, 'status': 'application_restore_verified',
+                      'archive_sha256': 'different-checksum', 'production_writes': False, 'local_server_stopped': True}
+            path.write_text(json.dumps(report))
+            self.assertIsNone(backup.verified_application_restore(root, manifest))
+            report['archive_sha256'] = 'expected-checksum'; report['local_server_stopped'] = False
+            path.write_text(json.dumps(report))
+            self.assertIsNone(backup.verified_application_restore(root, manifest))
+            report['local_server_stopped'] = True; path.write_text(json.dumps(report))
+            self.assertEqual(backup.verified_application_restore(root, manifest), report)
+
 
 if __name__ == '__main__':
     unittest.main()
