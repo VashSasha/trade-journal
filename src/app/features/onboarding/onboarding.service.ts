@@ -3,6 +3,7 @@ import { AccessPolicyService } from '../../core/services/access-policy.service';
 import { SupabaseService } from '../../core/services/supabase.service';
 import { TradeService } from '../../core/services/trade.service';
 import { UserDataService } from '../../core/services/user-data/user-data.service';
+import { UserPreferencesReader } from '../../core/services/user-data/user-preferences-reader.service';
 import { UserSessionService } from '../../core/services/user-session.service';
 import { OnboardingProgress, parseOnboardingProgress } from './onboarding.model';
 
@@ -10,6 +11,7 @@ import { OnboardingProgress, parseOnboardingProgress } from './onboarding.model'
 @Injectable({ providedIn: 'root' })
 export class OnboardingService {
     private readonly client = inject(SupabaseService).client;
+    private readonly reader = inject(UserPreferencesReader);
     private readonly session = inject(UserSessionService);
     private readonly access = inject(AccessPolicyService);
     private readonly trades = inject(TradeService);
@@ -83,10 +85,8 @@ export class OnboardingService {
         this.loading.set(true);
         this.error.set(null);
         try {
-            const { data, error } = await this.client.from('user_settings').select('prefs')
-                .eq('user_id', scope.userId).abortSignal(scope.signal).maybeSingle();
+            const data = await this.reader.read(scope);
             if (!current()) return;
-            if (error) throw error;
             this.state.set(parseOnboardingProgress(data?.prefs?.['onboarding']));
             this.loadedFor.set(scope.userId);
         } catch {

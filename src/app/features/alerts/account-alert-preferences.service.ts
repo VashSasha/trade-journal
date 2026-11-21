@@ -1,6 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, effect, inject, Injectable, signal } from '@angular/core';
 import { SupabaseService } from '../../core/services/supabase.service';
+import { UserPreferencesReader } from '../../core/services/user-data/user-preferences-reader.service';
 import { UserOperation, UserSessionService } from '../../core/services/user-session.service';
 import {
     parseMarketEventAlertPreferences,
@@ -37,6 +38,7 @@ const CLOUD_COACH = 'live_coach';
 @Injectable({ providedIn: 'root' })
 export class AccountAlertPreferencesService {
     private readonly client = inject(SupabaseService).client;
+    private readonly reader = inject(UserPreferencesReader);
     private readonly session = inject(UserSessionService);
     private readonly document = inject(DOCUMENT);
     private readonly destroyRef = inject(DestroyRef);
@@ -174,13 +176,7 @@ export class AccountAlertPreferencesService {
         if (operation.userId !== owner) return;
 
         try {
-            const { data, error } = await this.client.from('user_settings')
-                .select('prefs')
-                .eq('user_id', owner)
-                .abortSignal(operation.signal)
-                .maybeSingle();
-            this.session.assertCurrent(operation);
-            if (error) throw error;
+            const data = await this.reader.read(operation);
             if (!this.isCurrent(owner, generation)) return;
 
             const prefs = this.cloudPreferences(data);

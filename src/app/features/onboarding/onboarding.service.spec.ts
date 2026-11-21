@@ -42,13 +42,16 @@ function setup(saved: Record<string, unknown> = {}) {
         } };
     });
     const isCurrent = (scope: UserOperation) => !scope.signal.aborted && userId() === scope.userId;
+    const capture = () => ({ userId: userId()!, signal: controller.signal });
     TestBed.configureTestingModule({ providers: [
         { provide: SupabaseService, useValue: { client: { from, rpc } } },
-        { provide: UserSessionService, useValue: { userId } },
+        { provide: UserSessionService, useValue: { userId, isCurrent, capture,
+            assertCurrent: (scope: UserOperation) => { if (!isCurrent(scope)) throw new Error('Session changed'); },
+        } },
         { provide: TradeService, useValue: { trades } },
         { provide: UserDataService, useValue: { dataLoaded } },
         { provide: AccessPolicyService, useValue: {
-            demo, isCurrent, capture: () => ({ userId: userId()!, signal: controller.signal }),
+            demo, isCurrent, capture,
             canAct: () => !!userId() && !demo(),
         } },
     ] });

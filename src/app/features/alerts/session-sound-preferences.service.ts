@@ -1,6 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, effect, inject, Injectable, signal } from '@angular/core';
 import { SupabaseService } from '../../core/services/supabase.service';
+import { UserPreferencesReader } from '../../core/services/user-data/user-preferences-reader.service';
 import { UserOperation, UserSessionService } from '../../core/services/user-session.service';
 import {
     DEFAULT_SESSION_SOUNDS,
@@ -26,6 +27,7 @@ interface CachedPreferences {
 export class SessionSoundPreferencesService {
     private readonly document = inject(DOCUMENT);
     private readonly client = inject(SupabaseService).client;
+    private readonly reader = inject(UserPreferencesReader);
     private readonly session = inject(UserSessionService);
     private readonly destroyRef = inject(DestroyRef);
     private readonly view = this.document.defaultView;
@@ -114,13 +116,7 @@ export class SessionSoundPreferencesService {
         if (operation.userId !== owner) return;
 
         try {
-            const { data, error } = await this.client.from('user_settings')
-                .select('prefs')
-                .eq('user_id', owner)
-                .abortSignal(operation.signal)
-                .maybeSingle();
-            this.session.assertCurrent(operation);
-            if (error) throw error;
+            const data = await this.reader.read(operation);
             if (!this.isCurrent(owner, generation)) return;
 
             const cloudValue = this.cloudValue(data);

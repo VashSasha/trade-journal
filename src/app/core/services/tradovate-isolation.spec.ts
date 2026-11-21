@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { from } from 'rxjs';
+import { firstValueFrom, from, of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { AuthService } from './auth.service';
 import { SupabaseService } from './supabase.service';
@@ -55,13 +55,14 @@ function setup(userId: string, authReady = Promise.resolve()) {
         queueConnectionUpserts: vi.fn(),
     };
     const http = { get: vi.fn(), post: vi.fn() };
+    const snapshots = { recordAccounts: vi.fn((_id, accounts) => accounts), recordBalances: vi.fn() };
     TestBed.configureTestingModule({ providers: [
         TradovateService, UserSessionService,
         { provide: AuthService, useValue: { session, authReady } },
         { provide: SupabaseService, useValue: { client } },
         { provide: HttpClient, useValue: http },
         { provide: UserDataRepo, useValue: repo },
-        { provide: TradingAccountsService, useValue: { recordAccounts: vi.fn() } },
+        { provide: TradingAccountsService, useValue: snapshots },
         { provide: AccessPolicyService, useValue: {
             assertAction: vi.fn(), canAct: () => true,
             capture: () => TestBed.inject(UserSessionService).capture(),
@@ -69,7 +70,7 @@ function setup(userId: string, authReady = Promise.resolve()) {
     ] });
     const service = TestBed.inject(TradovateService);
     const users = TestBed.inject(UserSessionService);
-    return { service, users, repo, http, unsubscribe, session,
+    return { service, users, repo, http, snapshots, unsubscribe, session,
         changeUser(id: string | null) {
             session.set(id ? { user: { id } } : null);
             callbacks.forEach(cb => cb(id ? 'SIGNED_IN' : 'SIGNED_OUT', session()));
@@ -230,6 +231,61 @@ describe('Tradovate credential owner isolation', () => {
         expect(service.connections()).toEqual([]);
         expect(localStorage.getItem(CACHE)).not.toContain('dummy-renewed-A');
         expect(repo.queueConnectionUpserts).not.toHaveBeenCalled();
+    });
+
+    it('shares concurrent reads and persistence for each broker endpoint, with no stale cache', async () => {
+        cache('A', [connection()]);
+        const { service, http, snapshots } = setup('A'); await settle();
+        const conn = service.connections()[0];
+        const accountReply = deferred<typeof conn.accounts>();
+        const balanceReply = deferred<{ id: number; accountId: number; amount: number }[]>();
+        const balances = [{ id: 1, accountId: 12, amount: 25000 }];
+        http.get.mockImplementation((url: string) => from(url.endsWith('/account/list')
+            ? accountReply.promise : balanceReply.promise));
+
+        const accountsA = firstValueFrom(service.getAccountsForConnection(conn));
+        const accountsB = firstValueFrom(service.getAccountsForConnection(conn));
+        const balancesA = firstValueFrom(service.getCashBalancesForConnection(conn));
+        const balancesB = firstValueFrom(service.getCashBalancesForConnection(conn));
+        expect(http.get).toHaveBeenCalledTimes(2);
+        accountReply.resolve(conn.accounts);
+        balanceReply.resolve(balances);
+
+        await expect(Promise.all([accountsA, accountsB])).resolves.toEqual([conn.accounts, conn.accounts]);
+        await expect(Promise.all([balancesA, balancesB])).resolves.toEqual([balances, balances]);
+        expect(snapshots.recordAccounts).toHaveBeenCalledOnce();
+        expect(snapshots.recordBalances).toHaveBeenCalledOnce();
+        await firstValueFrom(service.getAccountsForConnection(conn));
+        expect(http.get).toHaveBeenCalledTimes(3);
+    });
+
+    it('allows a fresh broker read after a failed request', async () => {
+        cache('A', [connection()]);
+        const { service, http, snapshots } = setup('A'); await settle();
+        const conn = service.connections()[0];
+        http.get.mockReturnValueOnce(throwError(() => new Error('Offline'))).mockReturnValueOnce(of(conn.accounts));
+        const request = service.getAccountsForConnection(conn);
+        await expect(firstValueFrom(request)).rejects.toThrow('Offline');
+        await expect(firstValueFrom(request)).resolves.toEqual(conn.accounts);
+        expect(http.get).toHaveBeenCalledTimes(2);
+        expect(snapshots.recordAccounts).toHaveBeenCalledOnce();
+    });
+
+    it('does not reuse or apply a pending snapshot after the journal user changes', async () => {
+        cache('A', [connection()]);
+        const { service, http, snapshots, changeUser } = setup('A'); await settle();
+        const old = service.connections()[0];
+        const delayed = deferred<typeof old.accounts>();
+        http.get.mockReturnValueOnce(from(delayed.promise));
+        const request = service.getAccountsForConnection(old);
+        const rejected = expect(firstValueFrom(request)).rejects.toThrow('session changed');
+        changeUser('B');
+        await vi.advanceTimersByTimeAsync(0); await settle();
+        delayed.resolve(old.accounts);
+        await rejected;
+        await expect(firstValueFrom(request)).rejects.toThrow('session changed');
+        expect(http.get).toHaveBeenCalledOnce();
+        expect(snapshots.recordAccounts).not.toHaveBeenCalled();
     });
 
     it('persists a newly connected broker only for the established owner without cloud tokens', async () => {
