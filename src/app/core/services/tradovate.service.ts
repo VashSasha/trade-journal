@@ -627,6 +627,8 @@ export class TradovateService {
      * Update connection accounts (after fetching from API)
      */
     updateConnectionAccounts(connectionId: string, accounts: TradovateAccount[]): void {
+        const current = this.allConnections().find(connection => connection.id === connectionId);
+        if (!current || JSON.stringify(current.accounts) === JSON.stringify(accounts)) return;
         this.allConnections.update(conns =>
             conns.map(c => c.id === connectionId ? { ...c, accounts } : c)
         );

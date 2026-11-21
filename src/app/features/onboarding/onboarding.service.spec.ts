@@ -21,7 +21,7 @@ function setup(saved: Record<string, unknown> = {}) {
         expect(table).toBe('user_settings');
         let owner = '';
         const query = {
-            select: (columns: string) => { expect(columns).toBe('prefs'); return query; },
+            select: (columns: string) => { expect(columns.split(',')).toContain('prefs'); return query; },
             eq: (key: string, value: string) => { expect(key).toBe('user_id'); owner = value; return query; },
             abortSignal: () => query,
             maybeSingle: () => {

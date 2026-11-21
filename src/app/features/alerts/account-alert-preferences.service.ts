@@ -328,6 +328,7 @@ export class AccountAlertPreferencesService {
             }).abortSignal(operation.signal);
             this.session.assertCurrent(operation);
             if (error) throw error;
+            this.reader.invalidate(operation);
             const currentRevision = kind === 'performance'
                 ? this.performanceRevision
                 : kind === 'market' ? this.marketRevision : kind === 'coach' ? this.coachRevision : this.sessionsRevision;

@@ -108,6 +108,7 @@ export class OnboardingService {
                 .abortSignal(scope.signal);
             if (!current()) return;
             if (error) throw error;
+            this.reader.invalidate(scope);
             this.state.set(parseOnboardingProgress(data));
         } catch {
             // Don't pretend a failed save will follow the user to another device.
