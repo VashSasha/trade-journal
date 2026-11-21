@@ -5,6 +5,13 @@ Reviewed the connected NVZN production project (`elbcjsewyqptrckdydha`) on
 **No production database changes or deployments were performed.** A manual backup
 and a scoped local restore rehearsal have now completed.
 
+The first schema transition is now implemented and locally rehearsed:
+[beta transition runbook](database-transition-runbook.md). It consolidates AI
+accounting behind compatible RPCs/views, with a tested rollback that preserves new
+writes. Fifteen integration tests and the restored beta-data rehearsal passed.
+It remains unapplied to production. The connected database has no recorded
+migration history; reconcile that baseline before using broad `db push`.
+
 ## Backup status: archive verified; application restore rehearsal passed
 
 The successful backup was created on 2026-11-21 at 23:07 UTC (5:07 PM Chicago).
@@ -176,10 +183,14 @@ build or deployment was run.
 
 ## Promoting the SQL proposal
 
-The SQL files are deliberately outside `supabase/migrations/`, so `db push` cannot
+The policy proposal SQL files are deliberately outside `supabase/migrations/`, so `db push` cannot
 apply them accidentally. They were prepared from actual policies/grants and
 tested, including rollback, against the isolated restored database. They have
 **not** been applied to production.
+
+They target the pre-consolidation accounting schema. Apply them separately before
+the AI table transition, or regenerate and retest them against the new catalog;
+the old Coach table policies cannot be applied to the compatibility views.
 
 After the backup gate and staging tests pass, compare the current policies with
 the captured expressions, promote the reviewed script to the next migration
