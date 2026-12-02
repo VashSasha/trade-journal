@@ -89,10 +89,6 @@ export function clearUserCache(): void {
     Object.values(CACHE_KEYS).filter(key => key !== CACHE_KEYS.queue).forEach(key => localStorage.removeItem(key));
 }
 
-export function hasLegacyData(): boolean {
-    return Object.values(LEGACY_KEYS).some(key => localStorage.getItem(key) !== null);
-}
-
 export function clearLegacyData(): void {
     Object.values(LEGACY_KEYS).forEach(key => localStorage.removeItem(key));
 }

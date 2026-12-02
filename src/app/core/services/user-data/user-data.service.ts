@@ -5,7 +5,7 @@ import { TradeService } from '../trade.service';
 import { DailyJournalService } from '../daily-journal.service';
 import { AccountSettingsService } from '../account-settings.service';
 import { TradingAccountsService } from '../trading-accounts.service';
-import { UserDataRepo } from './user-data.repo';
+import { UserDataRepo, UserDataTable } from './user-data.repo';
 import { UserSessionService, UserOperation } from '../user-session.service';
 import { Trade } from '../../models/trade.model';
 import { GoalService } from '../goal.service';
@@ -13,7 +13,7 @@ import { AccessPolicyService } from '../access-policy.service';
 import { DailyNote, JournalTemplate } from '../../models/daily-journal.model';
 import {
     CACHE_KEYS, LEGACY_KEYS,
-    readCache, clearUserCache, hasLegacyData, clearLegacyData, isCacheSuspended
+    readCache, clearUserCache, clearLegacyData, isCacheSuspended
 } from './user-data.cache';
 
 /**
@@ -24,9 +24,8 @@ import {
  * signals (which mirror them back to the cache). If the fetch fails
  * (offline), the signals keep whatever the cache hydrated at construction.
  *
- * On sign-out: clears the cache and pending writes so another user on this
- * machine sees nothing — but leaves the legacy pre-backend keys alone unless
- * this user's import already succeeded.
+ * On sign-out: clears the visible cache but retains the owner's durable outbox
+ * and any still-unimported legacy data.
  *
  * Constructed eagerly via provideAppInitializer in app.config.ts.
  */
@@ -94,6 +93,7 @@ export class UserDataService {
         if (isCacheSuspended()) return;
         if (this.loadedForUser === userId) return;
         this.loadedForUser = userId;
+        this.dataLoaded.set(false);
 
         // The cache belongs to whoever signed in last. A different user means
         // stale foreign data: wipe it before anything can read it.
@@ -105,42 +105,44 @@ export class UserDataService {
         localStorage.setItem(CACHE_KEYS.owner, JSON.stringify(userId));
 
         try {
-            // Pending local edits must reach the server before cloud hydration.
-            await this.repo.flushQueue();
-            this.userSession.assertCurrent(scope);
-            const version = this.repo.writeVersion;
-            const settings = await this.repo.fetchSettings();
-            this.userSession.assertCurrent(scope);
-            if (isCacheSuspended()) return;
-            this.importedAt = settings?.importedAt ?? null;
-
-            if (!this.importedAt && hasLegacyData() &&
-                (readCache<Trade[]>(LEGACY_KEYS.trades) ?? []).every(t => t.userId === userId) &&
-                (readCache<Trade[]>(LEGACY_KEYS.trades) ?? []).length > 0) {
-                await this.runLegacyImport(scope);
-            } else if (settings) {
-                this.settingsService.hydrate(settings);
-                this.journalService.hydrateRules(settings.customRules);
+            // Normal cloud users do not wait for a settings request before the
+            // history fetch. Only owner-proven legacy data needs this check first.
+            const legacyTrades = readCache<Trade[]>(LEGACY_KEYS.trades);
+            if (legacyTrades?.length && legacyTrades.every(t => t.userId === userId)) {
+                await this.repo.flushQueue();
+                this.userSession.assertCurrent(scope);
+                const settings = await this.repo.fetchSettings();
+                this.userSession.assertCurrent(scope);
+                this.importedAt = settings?.importedAt ?? null;
+                if (!this.importedAt) await this.runLegacyImport(scope);
             }
 
-            const [trades, notes, templates, tradingAccounts, goals] = await Promise.all([
-                this.repo.fetchTrades(),
-                this.repo.fetchNotes(),
-                this.repo.fetchTemplates(),
-                this.repo.fetchTradingAccounts(),
-                this.repo.fetchGoals()
-            ]);
-            this.userSession.assertCurrent(scope);
-            if (isCacheSuspended()) return;
-            if (version !== this.repo.writeVersion) {
-                this.loadedForUser = null;
-                return this.loadForUser(userId);
+            const reads = [
+                this.snapshot('user_settings', () => this.repo.fetchSettings(), settings => {
+                    this.importedAt = settings?.importedAt ?? null;
+                    if (settings) {
+                        this.settingsService.hydrate(settings);
+                        this.journalService.hydrateRules(settings.customRules);
+                    }
+                }),
+                this.snapshot('trades', () => this.repo.fetchTrades(), trades => this.tradeService.hydrate(trades)),
+                this.snapshot('journal_entries', () => this.repo.fetchNotes(), notes => this.journalService.hydrateNotes(notes)),
+                this.snapshot('journal_templates', () => this.repo.fetchTemplates(), templates => this.journalService.hydrateTemplates(templates)),
+                this.snapshot('trading_accounts', () => this.repo.fetchTradingAccounts(), accounts => this.tradingAccounts.hydrate(accounts)),
+                this.snapshot('goals', () => this.repo.fetchGoals(), goals => this.goals.hydrate(goals, userId)),
+            ];
+            for (;;) {
+                // Remember which writes this flush covers. A new edit queued
+                // during the flush or any read invalidates only its own table.
+                const versions = reads.map(read => this.repo.writeVersion(read.table));
+                await this.repo.flushQueue();
+                this.userSession.assertCurrent(scope);
+                await Promise.all(reads.map((read, index) => read.refresh(versions[index])));
+                this.userSession.assertCurrent(scope);
+                if (!reads.every(read => read.isReady())) continue;
+                for (const read of reads) read.apply();
+                break;
             }
-            this.tradeService.hydrate(trades);
-            this.journalService.hydrateNotes(notes);
-            this.journalService.hydrateTemplates(templates);
-            this.tradingAccounts.hydrate(tradingAccounts);
-            this.goals.hydrate(goals, userId);
 
             // Now that we're demonstrably online, retry anything queued.
             await this.repo.flushQueue();
@@ -153,6 +155,21 @@ export class UserDataService {
             this.loadedForUser = null; // allow a later retry to re-run the load
             console.warn('Cloud data load failed — running from local cache.', err);
         }
+    }
+
+    /** Keep only this startup's complete snapshots, never a shared stale-value cache. */
+    private snapshot<T>(table: UserDataTable, fetch: () => Promise<T>, hydrate: (data: T) => void) {
+        let loaded: { version: number; apply: () => void } | undefined;
+        return {
+            table,
+            refresh: async (version: number) => {
+                if (loaded?.version === version || version !== this.repo.writeVersion(table)) return;
+                const data = await fetch();
+                loaded = { version, apply: () => hydrate(data) };
+            },
+            isReady: () => loaded?.version === this.repo.writeVersion(table),
+            apply: () => loaded!.apply(),
+        };
     }
 
     /**

@@ -69,6 +69,18 @@ describe('owner-bound persistence', () => {
         await store.fetchTrades();
         expect(query).toHaveBeenCalledTimes(2);
     });
+    it('does not discard an in-flight trade read when only a goal or broker connection is saved', async () => {
+        const query = vi.fn(() => from(() => ({ data: [], error: null })));
+        client.from = query;
+        const store = repo();
+        const trades = store.fetchTrades();
+        store.queueGoalDelete('old-goal');
+        store.queueConnectionUpserts([{ connection_id: 'broker' }]);
+        await expect(Promise.all([trades, store.fetchTrades()])).resolves.toEqual([[], []]);
+        expect(query).toHaveBeenCalledTimes(1);
+        expect(store.writeVersion('trades')).toBe(0);
+        expect(store.writeVersion('goals')).toBe(1);
+    });
     it('does not reuse a read after a local edit or an owner change, and old cleanup cannot discard a newer read', async () => {
         const finishes: ((value: any) => void)[] = [];
         client.from = vi.fn(() => from(() => new Promise(done => finishes.push(done))));
