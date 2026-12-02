@@ -78,12 +78,15 @@
         display: flex;
         align-items: flex-start;
         justify-content: space-between;
+        flex-wrap: wrap;
+        gap: .75rem;
     }
 
     &__conn-info {
         display: flex;
         align-items: center;
         gap: 1rem;
+        min-width: 0;
     }
 
     &__avatar {
@@ -104,6 +107,7 @@
         font-size: 1.125rem;
         font-weight: 700;
         color: var(--color-text-primary);
+        overflow-wrap: anywhere;
     }
 
     &__conn-meta {
@@ -142,13 +146,14 @@
         display: flex;
         align-items: center;
         gap: 0.5rem;
+        flex-wrap: wrap;
     }
 
     &__conn-actions {
         display: flex;
         align-items: center;
         gap: 0.5rem;
-        flex-shrink: 0;
+        flex-wrap: wrap;
     }
 
     &__avatar--disabled {

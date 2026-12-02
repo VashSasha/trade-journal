@@ -1,7 +1,6 @@
 import { Component, computed, DestroyRef, effect, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { CdkScrollable } from '@angular/cdk/scrolling';
-import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { filter, map } from 'rxjs';
 import { AccessPolicyService } from '../../../core/services/access-policy.service';
@@ -20,12 +19,10 @@ import { LiveCoachService } from '../../live-coach/live-coach.service';
 import { LiveCoachWidgetComponent } from '../../live-coach/live-coach-widget.component';
 import { SessionAlertsService } from '../../alerts/session-alerts.service';
 
-const DISMISSED_KEY = 'tj_banner_dismissed_connections';
-
 @Component({
   selector: 'app-main-layout',
   standalone: true,
-  imports: [RouterOutlet, FormsModule, CdkScrollable, Sidebar, MobileNavComponent, Header, SyncNoticeComponent, DemoBannerComponent, OnboardingDialogComponent, UpgradePromptComponent, PerformanceAlertToastComponent, MarketAwarenessDrawerComponent, LiveCoachWidgetComponent],
+  imports: [RouterOutlet, RouterLink, CdkScrollable, Sidebar, MobileNavComponent, Header, SyncNoticeComponent, DemoBannerComponent, OnboardingDialogComponent, UpgradePromptComponent, PerformanceAlertToastComponent, MarketAwarenessDrawerComponent, LiveCoachWidgetComponent],
   templateUrl: './main-layout.html',
   styleUrl: './main-layout.scss'
 })
@@ -43,6 +40,11 @@ export class MainLayoutComponent {
         const feature = this.access.featureForUrl(this.url());
         return !feature || this.access.canOpen(feature);
     });
+    private readonly dismissedBrokers = signal<ReadonlySet<string>>(new Set());
+    private readonly brokersNeedingAttention = computed(() => this.tradovate.expiredConnections()
+        .filter(conn => !this.dismissedBrokers().has(conn.id)));
+    readonly showBrokerNotice = computed(() => this.access.canOpen('broker') && !this.demo.active() &&
+        this.access.featureForUrl(this.url()) !== 'broker' && this.brokersNeedingAttention().length > 0);
 
     constructor() {
         // Keep session bells alive across pages, independently of Settings UI.
@@ -57,83 +59,7 @@ export class MainLayoutComponent {
         });
     }
 
-    /** Per-connection IDs the user dismissed; persisted to localStorage. */
-    private readonly dismissedIds = signal<Set<string>>(this.loadDismissed());
-
-    /** Expired connections minus disabled and dismissed ones. */
-    readonly visibleExpiredConnections = computed(() =>
-        this.tradovate.expiredConnections().filter(c => !this.dismissedIds().has(c.id))
-    );
-    readonly hasVisibleExpiredConnections = computed(() => this.visibleExpiredConnections().length > 0);
-
-    readonly reconnectingId   = signal<string | null>(null);
-    readonly reconnectPassword = signal('');
-    readonly reconnectLoading = signal(false);
-    readonly reconnectError   = signal<string | null>(null);
-
-    dismissBanner(connectionId: string): void {
-        const next = new Set(this.dismissedIds());
-        next.add(connectionId);
-        this.dismissedIds.set(next);
-        this.saveDismissed(next);
-    }
-
-    markConnectionClosed(connectionId: string): void {
-        if (!this.access.requestAction('connect')) return;
-        this.tradovate.disableConnection(connectionId);
-        // Clear dismiss entry — disabled connections don't need a dismiss record.
-        const next = new Set(this.dismissedIds());
-        next.delete(connectionId);
-        this.dismissedIds.set(next);
-        this.saveDismissed(next);
-    }
-
-    startReconnect(connectionId: string): void {
-        if (!this.access.requestAction('connect')) return;
-        this.reconnectingId.set(connectionId);
-        this.reconnectPassword.set('');
-        this.reconnectError.set(null);
-    }
-
-    cancelReconnect(): void {
-        this.reconnectingId.set(null);
-        this.reconnectError.set(null);
-    }
-
-    submitReconnect(connectionId: string): void {
-        if (!this.access.requestAction('connect')) return;
-        const password = this.reconnectPassword();
-        if (!password) return;
-
-        this.reconnectLoading.set(true);
-        this.reconnectError.set(null);
-
-        this.tradovate.reconnectConnection(connectionId, password).subscribe({
-            next: () => {
-                this.reconnectLoading.set(false);
-                this.reconnectingId.set(null);
-                // Clear dismiss on successful reconnect so the banner can reappear
-                // if the token expires again in the future.
-                const next = new Set(this.dismissedIds());
-                next.delete(connectionId);
-                this.dismissedIds.set(next);
-                this.saveDismissed(next);
-            },
-            error: (err: Error) => {
-                this.reconnectLoading.set(false);
-                this.reconnectError.set(err.message);
-            }
-        });
-    }
-
-    private loadDismissed(): Set<string> {
-        try {
-            const raw = localStorage.getItem(DISMISSED_KEY);
-            return new Set(raw ? JSON.parse(raw) as string[] : []);
-        } catch { return new Set(); }
-    }
-
-    private saveDismissed(ids: Set<string>): void {
-        localStorage.setItem(DISMISSED_KEY, JSON.stringify([...ids]));
+    dismissBrokerNotice(): void {
+        this.dismissedBrokers.update(ids => new Set([...ids, ...this.brokersNeedingAttention().map(conn => conn.id)]));
     }
 }

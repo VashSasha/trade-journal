@@ -375,6 +375,57 @@ describe('Tradovate credential owner isolation', () => {
         expect(rows[0].data).not.toHaveProperty('mdToken');
     });
 
+    it('reuses a saved login in the same environment without dropping its history', async () => {
+        const saved = { ...connection('broker', true), lastSyncedAt: '2026-09-01T00:00:00Z' };
+        cache('A', [saved]);
+        const { service, repo, http } = setup('A'); await settle();
+        http.post.mockReturnValue(of({ d: { access_token: 'dummy-reauth' } }));
+        const { connectionId } = await firstValueFrom(service.simpleLogin('fixture', 'test-password', 'Broker', 'demo'));
+        expect(connectionId).toBe(saved.id);
+        expect(service.connections()).toMatchObject([{
+            id: saved.id, accounts: saved.accounts, lastSyncedAt: saved.lastSyncedAt,
+            token: 'dummy-reauth', tokenExpiresAt: undefined,
+        }]);
+        expect(service.expiredConnections()).toEqual([]);
+        expect(JSON.stringify(repo.queueConnectionUpserts.mock.calls)).not.toMatch(/test-password|dummy-reauth/);
+
+        const live = await firstValueFrom(service.simpleLogin('fixture', 'test-password', 'Live Broker', 'live'));
+        expect(live.connectionId).not.toBe(saved.id);
+        expect(service.connections()).toHaveLength(2);
+        expect(http.post.mock.lastCall?.[0]).toContain('tv-live.tradovateapi.com/authorize');
+    });
+
+    it('reconnects the existing live connection and clears the old expiry when the broker omits one', async () => {
+        const saved = connection('broker', true);
+        saved.config.environment = 'live';
+        cache('A', [saved]);
+        const { service, repo, http } = setup('A'); await settle();
+        expect(service.expiredConnections()).toHaveLength(1);
+        repo.queueConnectionUpserts.mockClear();
+        http.post.mockReturnValue(of({ accessToken: 'dummy-reauth' }));
+        await firstValueFrom(service.reconnectConnection('broker', 'test-password'));
+        expect(http.post.mock.lastCall?.[0]).toContain('tv-live.tradovateapi.com/authorize');
+        expect(service.connections()).toMatchObject([{
+            id: saved.id, token: 'dummy-reauth', tokenExpiresAt: undefined, accounts: saved.accounts,
+        }]);
+        expect(service.expiredConnections()).toEqual([]);
+        expect(repo.queueConnectionUpserts).not.toHaveBeenCalled();
+    });
+
+    it('does not attach a late reconnect token after the broker is disconnected', async () => {
+        cache('A', [connection('broker', true)]);
+        const { service, http } = setup('A'); await settle();
+        const delayed = deferred<{ accessToken: string }>();
+        http.post.mockReturnValue(from(delayed.promise));
+        const reconnected = expect(firstValueFrom(service.reconnectConnection('broker', 'test-password')))
+            .rejects.toThrow('This connection changed');
+        service.removeConnection('broker');
+        delayed.resolve({ accessToken: 'dummy-reauth' });
+        await reconnected;
+        expect(service.settingsConnections()).toEqual([]);
+        expect(localStorage.getItem(CACHE)).not.toContain('dummy-reauth');
+    });
+
     it('unsubscribes and stops renewal timers when destroyed', async () => {
         cache('A');
         const { unsubscribe } = setup('A'); await settle();

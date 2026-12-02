@@ -531,34 +531,32 @@ export class TradovateService {
     }
 
     /**
-     * Add a new connection. If a soft-removed connection matches the same
-     * credentials (direct auth: username + environment; otherwise: name +
-     * environment), it is REVIVED — removed flips back to false and its row,
-     * accounts, and history are reused instead of creating a duplicate.
+     * Signing into the same direct broker login (username + environment) reuses
+     * its connection ID. Explicitly signing in also revives a closed or removed
+     * connection. This keeps its accounts and trade history attached.
      */
     addConnection(name: string, token: string, config: TradovateConnection['config'], tokenExpiresAt?: string, mdToken?: string): string {
         this.assertConnectionOwner();
-        const revivable = this.allConnections().find(c =>
-            c.removed &&
-            c.config.environment === config.environment &&
-            (config.username
+        const matching = this.allConnections().filter(c => c.config.environment === config.environment &&
+            c.config.authMode === config.authMode && (config.authMode === 'direct' && config.username
                 ? c.config.username === config.username
-                : c.name === name)
-        );
+                : c.removed && c.name === name));
+        const existing = matching.find(c => !c.removed && !c.disabled) ?? matching[0];
 
-        if (revivable) {
+        if (existing) {
             this.allConnections.update(conns =>
-                conns.map(c => c.id === revivable.id
-                    ? { ...c, removed: false, name, token, mdToken, config, ...(tokenExpiresAt ? { tokenExpiresAt } : {}) }
+                conns.map(c => c.id === existing.id
+                    ? { ...c, removed: false, disabled: false, name, token, mdToken, config, tokenExpiresAt }
                     : c)
             );
-            this.clearExpiredConnection(revivable.id);
+            this.clearExpiredConnection(existing.id);
+            this.accountCache.set([]);
             if (this.connections().length === 1) {
-                this.activeConnectionId.set(revivable.id);
+                this.activeConnectionId.set(existing.id);
             }
             this.saveConnections();
-            if (tokenExpiresAt) this.scheduleRenewal(revivable.id);
-            return revivable.id;
+            this.scheduleRenewal(existing.id);
+            return existing.id;
         }
 
         const newConnection: TradovateConnection = {
@@ -592,7 +590,7 @@ export class TradovateService {
     updateConnectionToken(connectionId: string, token: string, tokenExpiresAt?: string, mdToken?: string): void {
         this.allConnections.update(conns =>
             conns.map(c => c.id === connectionId
-                ? { ...c, token, mdToken, ...(tokenExpiresAt !== undefined ? { tokenExpiresAt } : {}) }
+                ? { ...c, token, mdToken, tokenExpiresAt }
                 : c)
         );
         this.clearExpiredConnection(connectionId);
@@ -600,7 +598,7 @@ export class TradovateService {
         // Token-only change: the token is never persisted server-side, so mirror
         // to the offline cache but skip the cloud push (metadata is unchanged).
         this.writeConnectionsCache();
-        if (tokenExpiresAt) this.scheduleRenewal(connectionId);
+        this.scheduleRenewal(connectionId);
     }
 
     /**
@@ -609,7 +607,7 @@ export class TradovateService {
      */
     reconnectConnection(connectionId: string, password: string): Observable<void> {
         const scope = this.captureBroker();
-        const conn = this.allConnections().find(c => c.id === connectionId);
+        const conn = this.connections().find(c => c.id === connectionId);
         if (!conn) return throwError(() => new Error('Connection not found'));
         if (conn.config.authMode !== 'direct' || !conn.config.username) {
             return throwError(() => new Error('Cannot auto-reconnect OAuth connections'));
@@ -623,15 +621,23 @@ export class TradovateService {
         const headers = new HttpHeaders({ 'Content-Type': 'application/json', 'Accept': 'application/json' });
 
         return this.http.post<TradovateAuthResponse>(authUrl, { locale: 'en', login: username, password }, { headers }).pipe(
+            timeout(30_000),
+            catchError(err => throwError(() => new Error(
+                err?.status === 401 || err?.status === 403
+                    ? 'Tradovate rejected the sign-in. Check your password and try again.'
+                    : 'Could not reach Tradovate. Please try again.'
+            ))),
             map(res => {
                 this.userSession.assertCurrent(scope);
+                this.access.assertAction('connect');
+                const current = this.connections().find(c => c.id === connectionId);
+                if (!current || !this.sameBrokerCredential(conn, current) || current.config.username !== username) {
+                    throw new Error('This connection changed while signing in. Please try again.');
+                }
                 const token = res.d?.access_token || res.d?.accessToken || res.access_token || res.accessToken;
-                if (!token) throw new Error(res.errorText || 'No access token received');
+                if (!token) throw new Error('Tradovate rejected the sign-in. Check your password and try again.');
                 this.updateConnectionToken(connectionId, token, this.parseExpiresAt(res), res.d?.mdAccessToken ?? res.mdAccessToken);
-            }),
-            catchError(err => throwError(() => new Error(
-                err.error?.errorText || err.message || 'Reconnection failed'
-            )))
+            })
         );
     }
 

@@ -63,7 +63,7 @@
 
           <div>
             <label for="username" class="form-label">Tradovate Username</label>
-            <input type="text" id="username" formControlName="username" class="form-input"
+            <input type="text" id="username" formControlName="username" class="form-input" autocomplete="username"
                    placeholder="Enter your Tradovate username">
           </div>
 
@@ -71,7 +71,7 @@
             <label for="password" class="form-label">Password</label>
             <div class="tv-settings__password-wrap">
               <input [type]="showSecret() ? 'text' : 'password'" id="password" formControlName="password"
-                     class="form-input tv-settings__password-input" placeholder="Enter your password">
+                     class="form-input tv-settings__password-input" autocomplete="current-password" placeholder="Enter your password">
               <button type="button" (click)="toggleSecret()" class="tv-settings__password-toggle" [attr.aria-label]="showSecret() ? 'Hide password' : 'Show password'" [attr.aria-pressed]="showSecret()">
                 @if (showSecret()) {
                   <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -148,7 +148,7 @@
                 <button (click)="toggleConnectionDisabled(conn)"
                         class="tv-settings__toggle-disabled-btn"
                         [class.tv-settings__toggle-disabled-btn--enable]="conn.disabled"
-                        [title]="conn.disabled ? 'Re-enable this connection' : 'Mark as closed — skips sync and hides from the expired banner'">
+                        [title]="conn.disabled ? 'Re-enable this connection' : 'Mark as closed to stop syncing. Saved trades stay available.'">
                   {{ conn.disabled ? 'Re-enable' : 'Mark Closed' }}
                 </button>
                 <button (click)="disconnectConnection(conn.id)" class="btn-danger tv-settings__remove-btn">
@@ -156,6 +156,10 @@
                 </button>
               </div>
             </div>
+
+            @if (!conn.disabled && !conn.token) {
+              <app-broker-reconnect [connectionId]="conn.id" [username]="conn.config.authMode === 'direct' ? conn.config.username : undefined" />
+            }
 
             <!-- Broker status only — account history is never retired manually. -->
             @if (conn.accounts.length > 0) {

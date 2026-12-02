@@ -11,11 +11,12 @@ import { UserSessionService } from '../../../../core/services/user-session.servi
 import { BrokerSyncStatusComponent } from '../../sync-status/broker-sync-status.component';
 import { BrokerPickerComponent } from '../../broker-picker/broker-picker.component';
 import { BrokerId, TRADOVATE_BROKER } from '../../broker-picker/broker-catalog';
+import { BrokerReconnectComponent } from '../broker-reconnect/broker-reconnect.component';
 
 @Component({
     selector: 'app-tradovate-settings',
     standalone: true,
-    imports: [ReactiveFormsModule, FormsModule, BrokerSyncStatusComponent, BrokerPickerComponent],
+    imports: [ReactiveFormsModule, FormsModule, BrokerSyncStatusComponent, BrokerPickerComponent, BrokerReconnectComponent],
     templateUrl: './tradovate-settings.component.html',
     styleUrl: './tradovate-settings.component.scss'
 })
@@ -146,6 +147,8 @@ export class TradovateSettingsComponent {
         this.isConnecting.set(true);
         this.syncError.set(null);
         const values = this.configForm.value;
+        this.configForm.patchValue({ password: '' });
+        this.showSecret.set(false);
         try {
             const { connectionId } = await firstValueFrom(this.tradovateService.simpleLogin(
             values.username,
@@ -154,7 +157,6 @@ export class TradovateSettingsComponent {
             values.environment || 'demo'
             ));
             this.session.assertCurrent(scope);
-            this.configForm.patchValue({ password: '' });
             const conn = this.tradovateService.connections().find(c => c.id === connectionId);
             if (!conn) throw new Error('Connection changed. Please reconnect.');
             // The first import must wait for account discovery; otherwise it can

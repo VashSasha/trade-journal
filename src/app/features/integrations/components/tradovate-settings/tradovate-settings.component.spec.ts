@@ -24,7 +24,7 @@ describe('broker connections layout', () => {
             { provide: Router, useValue: {} },
             { provide: DemoModeService, useValue: {} },
             { provide: TradovateService, useValue: { settingsConnections: signal([
-                { id: 'broker', name: 'Existing broker', config: { environment: 'demo' }, accounts: [] },
+                { id: 'broker', name: 'Existing broker', token: 'fixture', config: { environment: 'demo' }, accounts: [] },
             ]) } },
             { provide: SyncService, useValue: {
                 isSyncing: signal(false), syncLog: signal([]), syncProgress: signal(null),
