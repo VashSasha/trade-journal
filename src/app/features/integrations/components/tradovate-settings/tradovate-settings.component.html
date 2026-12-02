@@ -7,7 +7,7 @@
         <p class="page-subtitle">Connect trading accounts and import their history.</p>
       </div>
       @if (!showAddConnection()) {
-        <button #addButton type="button" (click)="toggleAddConnection()" class="tv-settings__add-btn">
+        <button #addButton type="button" (click)="toggleAddConnection()" [disabled]="isConnecting()" class="tv-settings__add-btn">
           <svg class="tv-settings__add-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/>
           </svg>
@@ -18,6 +18,8 @@
 
     @if (syncError()) {
       <div class="tv-settings__banner tv-settings__banner--error" role="alert">{{ syncError() }}</div>
+    } @else if (connectionNotice()) {
+      <p class="tv-settings__banner tv-settings__banner--neutral" role="status">{{ connectionNotice() }}</p>
     }
 
     <!-- Broker selection precedes the provider-specific connection flow. -->
@@ -56,9 +58,10 @@
           <div>
             <label for="connectionEnvironment" class="form-label">Environment</label>
             <select id="connectionEnvironment" formControlName="environment" class="form-input">
-              <option value="demo">Simulation / Demo</option>
+              <option value="demo">Simulation</option>
               <option value="live">Live Trading</option>
             </select>
+            <p class="tv-settings__field-hint tv-settings__field-hint--block">Choose the environment where your account appears in Tradovate.</p>
           </div>
 
           <div>

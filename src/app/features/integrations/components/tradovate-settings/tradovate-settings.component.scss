@@ -509,6 +509,7 @@
         font-weight: 600;
         cursor: pointer;
         transition: border-color 0.15s, background-color 0.15s;
+        &:disabled { opacity: .6; cursor: wait; }
 
         &:hover {
             border-color: var(--color-accent);

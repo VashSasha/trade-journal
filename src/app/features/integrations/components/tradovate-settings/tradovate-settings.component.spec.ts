@@ -85,13 +85,13 @@ describe('broker connections layout', () => {
 describe('connect then import', () => {
     it('waits for account discovery and ignores duplicate connect clicks', async () => {
         const accounts = new Subject<any[]>();
-        const fullSync = vi.fn(async () => 3);
+        const syncConnection = vi.fn(async () => 3);
         const simpleLogin = vi.fn(() => of({ connectionId: 'connection' }));
         TestBed.configureTestingModule({ providers: [FormBuilder,
             { provide: Router, useValue: {} },
             { provide: DemoModeService, useValue: { requireAccount: () => true } },
             { provide: TradovateService, useValue: { simpleLogin, connections: () => [{ id: 'connection' }], getAccountsForConnection: () => accounts } },
-            { provide: SyncService, useValue: { fullSync, isSyncing: () => false, lastError: () => null } },
+            { provide: SyncService, useValue: { syncConnection, isSyncing: () => false, lastError: () => null } },
             { provide: AccountSettingsService, useValue: {} },
             { provide: TradeService, useValue: {} },
             { provide: UserSessionService, useValue: { capture: () => ({}), assertCurrent: () => {}, isCurrent: () => true } },
@@ -106,14 +106,14 @@ describe('connect then import', () => {
         await Promise.resolve();
         await component.connect();
         expect(simpleLogin).toHaveBeenCalledOnce();
-        expect(fullSync).not.toHaveBeenCalled();
+        expect(syncConnection).not.toHaveBeenCalled();
         expect(component.isConnecting()).toBe(true);
         component.backToBrokers(); component.toggleAddConnection();
-        expect(component.selectedBroker()).toBe('tradovate');
-        expect(component.showAddConnection()).toBe(true);
+        expect(component.selectedBroker()).toBeNull();
+        expect(component.showAddConnection()).toBe(false);
         accounts.next([{ id: 1 }]);
         await connecting;
-        expect(fullSync).toHaveBeenCalledOnce();
+        expect(syncConnection).toHaveBeenCalledExactlyOnceWith('connection');
         expect(component.isConnecting()).toBe(false);
         expect(component.configForm.value.password).toBe('');
         expect(component.selectedBroker()).toBeNull();

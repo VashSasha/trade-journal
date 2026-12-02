@@ -18,6 +18,8 @@ export interface SyncLogEntry {
     type: 'info' | 'success' | 'warn' | 'error';
 }
 
+type SyncSelection = { connectionId: string } | { retry: readonly BrokerAccountTarget[] };
+
 @Injectable({ providedIn: 'root' })
 export class SyncService {
     private broker = inject(TradovateService);
@@ -109,6 +111,11 @@ export class SyncService {
 
     syncFrom(from: Date | null): Promise<number> { return this.run(from, new Date()); }
 
+    /** Onboarding should never re-download other brokers or advance their checkpoint. */
+    syncConnection(connectionId: string): Promise<number> {
+        return this.run(null, new Date(), { connectionId });
+    }
+
     retryFailedAccounts(): Promise<number> {
         if (this.isSyncing()) return Promise.resolve(0);
         this.access.assertAction('sync');
@@ -116,7 +123,7 @@ export class SyncService {
         if (!range || range.owner !== this.session.userId() || !targets.length) {
             return Promise.reject(new Error('No connected failed accounts to retry. Reconnect the broker or start a new import.'));
         }
-        return this.run(range.from, range.to, targets);
+        return this.run(range.from, range.to, { retry: targets });
     }
 
     private eligibleAccounts() {
@@ -147,7 +154,7 @@ export class SyncService {
         } catch { this.retryStateWarning.set(true); }
     }
 
-    private async run(fromDate: Date | null, endDate: Date, targets?: readonly BrokerAccountTarget[]): Promise<number> {
+    private async run(fromDate: Date | null, endDate: Date, selection?: SyncSelection): Promise<number> {
         this.access.assertAction('sync');
         if (this.isSyncing()) return 0;
         if (fromDate && (!Number.isFinite(fromDate.getTime()) || fromDate > endDate)) {
@@ -164,24 +171,26 @@ export class SyncService {
             this.access.assertAction('sync');
             if (run.signal.aborted) throw new Error('Sync cancelled. Saved history was kept.');
         };
-        const selected = targets ? new Set(targets.map(brokerAccountKey)) : null;
+        const retry = selection && 'retry' in selection ? new Set(selection.retry.map(brokerAccountKey)) : null;
+        const connectionId = selection && 'connectionId' in selection ? selection.connectionId : undefined;
         const previous = new Map(this.accountResults().map(r => [brokerAccountKey(r), r]));
-        const planned = this.eligibleAccounts().filter(a => !selected || selected.has(brokerAccountKey(a))).map(a => {
+        const planned = this.eligibleAccounts().filter(a => retry ? retry.has(brokerAccountKey(a))
+            : connectionId === undefined || a.connectionId === connectionId).map(a => {
             const pending = previous.get(brokerAccountKey(a));
             let from = fromDate;
             let to = endDate;
             if (pending && (pending.state === 'failed' || pending.state === 'cancelled')) {
                 const olderFrom = pending.fromDate ? new Date(pending.fromDate) : null;
                 // Never let a short background refresh erase an unresolved older range.
-                if (targets || !olderFrom || (from && olderFrom < from)) from = olderFrom;
-                if (targets) to = new Date(pending.toDate);
+                if (retry || !olderFrom || (from && olderFrom < from)) from = olderFrom;
+                if (retry) to = new Date(pending.toDate);
             }
             return { ...a, fromDate: from, toDate: to };
         });
         const keys = new Set(planned.map(brokerAccountKey));
         this.resultsOwner.set(scope.userId);
         this.results.set([
-            ...(targets ? this.accountResults().filter(r => !keys.has(brokerAccountKey(r))) : []),
+            ...(selection ? this.accountResults().filter(r => !keys.has(brokerAccountKey(r))) : []),
             ...planned.map(a => ({ ...a, fromDate: a.fromDate?.toISOString() ?? null, toDate: a.toDate.toISOString(),
                 state: 'fetching' as const, message: 'Fetching report…', imported: 0 })),
         ]);
@@ -195,7 +204,7 @@ export class SyncService {
         try {
             if (!planned.length) throw new Error('No active broker accounts are available to sync. Saved history is unchanged.');
             const conns = this.broker.connections();
-            this.log((targets ? 'Retrying ' : 'Syncing ') + planned.length + ' account(s) ' +
+            this.log((retry ? 'Retrying ' : 'Syncing ') + planned.length + ' account(s) ' +
                 (fromDate ? 'from ' + fromDate.toLocaleDateString() : 'from account start') + '.');
             const reports = await firstValueFrom(this.broker.getAccountTradeReports(fromDate, endDate, planned).pipe(
                 timeout(5 * 60_000), takeUntil(fromEvent(signal, 'abort')),
@@ -249,11 +258,13 @@ export class SyncService {
             const eligible = this.eligibleAccounts();
             for (const conn of conns) {
                 const accounts = eligible.filter(a => a.connectionId === conn.id);
-                if (accounts.length && accounts.every(a => succeeded.has(brokerAccountKey(a)))) this.broker.updateConnectionSyncTime(conn.id);
+                if (accounts.some(a => keys.has(brokerAccountKey(a))) && accounts.every(a => succeeded.has(brokerAccountKey(a)))) {
+                    this.broker.updateConnectionSyncTime(conn.id);
+                }
             }
             await this.repo.flushQueue();
             assertRun();
-            if (eligible.length && eligible.every(a => succeeded.has(brokerAccountKey(a)))) {
+            if (connectionId === undefined && eligible.length && eligible.every(a => succeeded.has(brokerAccountKey(a)))) {
                 // Use the request end, NOT completion time: delayed retries must
                 // not skip trades entered while the user was waiting to retry.
                 const checkpoint = new Date(Math.min(...eligible.map(a => Date.parse(
@@ -261,10 +272,12 @@ export class SyncService {
                 this.lastSyncTime.set(checkpoint);
                 try { localStorage.setItem(SyncService.LAST_SYNC_KEY + ':' + scope.userId, checkpoint.toISOString()); }
                 catch { this.syncWarning.set('Trades saved, but this browser couldn’t remember the incremental sync date. The next sync may recheck older trades.'); }
+            }
+            if (completed === planned.length) {
                 this.log('Done! Imported ' + imported + ' trade(s).', 'success');
             } else {
-                const warning = 'Partial sync: ' + results.filter(r => r.state === 'synced').length + ' of ' +
-                    results.length + ' accounts synced. Saved history was kept. Retry failed accounts below.';
+                const warning = 'Partial sync: ' + completed + ' of ' +
+                    planned.length + ' accounts synced. Saved history was kept. Retry failed accounts below.';
                 this.syncWarning.set(warning);
                 this.log(warning, 'warn');
             }
