@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_call:
+    inputs:
+      publish_artifact:
+        description: Save the verified web build for the calling deployment job
+        type: boolean
+        default: false
+    outputs:
+      artifact_id:
+        description: ID of the verified web build
+        value: ${{ jobs.verify.outputs.artifact_id }}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test Angular app
+        run: npm test -- --watch=false
+
+      - name: Test Electron security
+        run: node --test electron/security.test.js
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: '2.9.8'
+
+      - name: Test server code without provider access
+        env:
+          DENO_NO_PACKAGE_JSON: '1'
+        run: >-
+          deno test --no-prompt --no-lock --node-modules-dir=none
+          supabase/functions/_shared
+          supabase/functions/delete-account
+          coach-voice/src
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Save verified web build
+        if: inputs.publish_artifact
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nvzn-web-${{ github.run_attempt }}
+          path: dist/trade-journal/browser/
+          if-no-files-found: error
+          retention-days: 7
