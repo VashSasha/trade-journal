@@ -5,47 +5,66 @@ on:
 
 permissions:
   contents: read
-  deployments: write
+
+concurrency:
+  group: pages-production
+  cancel-in-progress: false
 
 jobs:
   validate-branch:
-    name: Validate branch
+    name: Validate production branch
     runs-on: ubuntu-latest
+    timeout-minutes: 2
     steps:
-      - name: Check allowed branches
+      - name: Require main
+        env:
+          DEPLOY_REF: ${{ github.ref }}
         run: |
-          BRANCH="${{ github.ref_name }}"
-          if [[ "$BRANCH" != "main" && "$BRANCH" != hotfix/* ]]; then
-            echo "❌ Production deploys are only allowed from main or hotfix/* branches."
-            echo "   Current branch: $BRANCH"
+          if [[ "$DEPLOY_REF" != "refs/heads/main" ]]; then
+            echo "::error::Merge the release or hotfix PR into main before deploying to production."
             exit 1
           fi
-          echo "✅ Branch $BRANCH is allowed for production."
 
-  build-and-deploy:
-    name: Build & Deploy → Production (${{ github.ref_name }})
+  verify:
     needs: validate-branch
+    uses: ./.github/workflows/ci.yml
+    with:
+      publish_artifact: true
+
+  deploy:
+    name: Publish production to Cloudflare Pages
+    needs: verify
     runs-on: ubuntu-latest
-
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: https://nvzn-journal.com
+    permissions:
+      contents: read
+      deployments: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - name: Download verified web build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.verify.outputs.artifact_id }}
+          path: web-build
 
-      - name: Setup Node
-        uses: actions/setup-node@v7
+      - name: Check web artifact
+        run: test -s web-build/index.html
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-          cache: 'npm'
+          package-manager-cache: false
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build
-        run: npm run build
-
-      - name: Deploy to Cloudflare Pages (production)
-        uses: cloudflare/wrangler-action@v4
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy dist/trade-journal/browser --project-name=nvzn-journal --branch=${{ github.ref_name }}
+          packageManager: npm
+          wranglerVersion: '4.105.0'
+          command: >-
+            pages deploy web-build --project-name=nvzn-journal
+            --branch=main --commit-hash=${{ github.sha }}

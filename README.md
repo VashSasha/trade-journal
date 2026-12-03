@@ -95,6 +95,16 @@ src/app/
 - `npm test` - Run unit tests
 - `npm run watch` - Build in watch mode
 
+### GitHub release checks
+
+- **CI** runs on PRs into `main` and on pushes to `main`: Angular tests, Electron security tests, mocked server tests, and the web build. CI doesn't need deployment secrets.
+- **Deploy: Preview** runs on pushes to `release/*`. You can also run it manually on a release or hotfix branch. It publishes only that branch's tested build.
+- **Deploy: Production** is manual and only accepts `main`. Merge a reviewed release or hotfix PR first, then use **Actions → Deploy: Production → Run workflow**. The workflow reruns verification and publishes the resulting build only if all checks pass.
+
+Both deployments reuse the Cloudflare Pages secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The production deployment uses the GitHub `production` environment; configure required reviewers there if available and desired. To block merges when CI fails, require **Tests and build** in the `main` ruleset after the check has run on a PR.
+
+These workflows deploy the web app only. Supabase migrations, Edge Functions, and Workers are separate releases.
+
 ### Code Scaffolding
 
 Generate a new component:
