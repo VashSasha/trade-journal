@@ -3,7 +3,7 @@ export class RequestError extends Error {
 }
 
 /** Bound the bytes actually received; Content-Length alone is not trustworthy. */
-export async function readJson(req: Request, maxBytes: number): Promise<unknown> {
+export async function readJson(req: Pick<Request, 'headers' | 'body'>, maxBytes: number): Promise<unknown> {
     if (!req.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
         throw new RequestError('Content-Type must be application/json.', 415);
     }

@@ -9,6 +9,7 @@ import { UserOperation, UserSessionService } from './user-session.service';
 import { UserDataRepo } from './user-data/user-data.repo';
 import { parsePerformanceCsv } from '../utils/tradovate-performance.utils';
 import { AccessPolicyService } from './access-policy.service';
+import { BrokerGatewayError, PRELIVE_GATEWAY_URL, USE_PRELIVE_BROKER_GATEWAY } from '../http/tradovate-gateway.interceptor';
 import { BrokerAccountRequest, brokerAccountKey } from '../../features/integrations/sync-status/broker-sync.model';
 
 const TOKEN_RENEWAL_LEAD_MS = 15 * 60_000;
@@ -131,6 +132,7 @@ export class TradovateService {
      * directly. Must match the deployed worker origin (no trailing slash).
      */
     private readonly tradovateProxyOrigin = 'https://tv-proxy.nvzn-journal.com';
+    private readonly preliveGateway = inject(USE_PRELIVE_BROKER_GATEWAY);
 
     private http = inject(HttpClient);
     private auth = inject(AuthService);
@@ -622,8 +624,8 @@ export class TradovateService {
 
         return this.http.post<TradovateAuthResponse>(authUrl, { locale: 'en', login: username, password }, { headers }).pipe(
             timeout(30_000),
-            catchError(err => throwError(() => new Error(
-                err?.status === 401 || err?.status === 403
+            catchError((err: unknown) => err instanceof BrokerGatewayError ? throwError(() => err) : throwError(() => new Error(
+                (err && typeof err === 'object' && 'status' in err && (err.status === 401 || err.status === 403))
                     ? 'Tradovate rejected the sign-in. Check your password and try again.'
                     : 'Could not reach Tradovate. Please try again.'
             ))),
@@ -918,7 +920,8 @@ export class TradovateService {
      */
     private proxify(url: string): string {
         if (this.isElectron) return url;
-        return `${this.tradovateProxyOrigin}/${url.replace(/^https?:\/\//, '')}`;
+        const origin = this.preliveGateway ? PRELIVE_GATEWAY_URL : this.tradovateProxyOrigin;
+        return `${origin}/${url.replace(/^https?:\/\//, '')}`;
     }
 
     private getBaseUrl(): string {
@@ -1009,6 +1012,9 @@ export class TradovateService {
     // because the Worker injects the OAuth client credentials from its secrets;
     // the client never sees or stores the client_secret.
     exchangeCodeForToken(code: string): Observable<any> {
+        if (this.preliveGateway && !this.isElectron) {
+            return throwError(() => new Error('Hosted Tradovate sign-in is not enabled. Sign in from Broker connections.'));
+        }
         const scope = this.captureBroker();
         const config = this.getConfig();
         if (!config) return throwError(() => new Error('Tradovate configuration not found'));

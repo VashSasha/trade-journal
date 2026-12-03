@@ -4,6 +4,11 @@ on:
   push:
     branches: ['release/**']
   workflow_dispatch:
+    inputs:
+      gateway_preview:
+        description: Use the isolated Tradovate gateway (deploy its prelive Worker first)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,6 +41,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       publish_artifact: true
+      gateway_preview: ${{ inputs.gateway_preview == true }}
 
   deploy:
     name: Publish preview to Cloudflare Pages

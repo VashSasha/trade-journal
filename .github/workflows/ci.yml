@@ -11,6 +11,10 @@ on:
         description: Save the verified web build for the calling deployment job
         type: boolean
         default: false
+      gateway_preview:
+        description: Build the opt-in prelive broker client
+        type: boolean
+        default: false
     outputs:
       artifact_id:
         description: ID of the verified web build
@@ -47,6 +51,14 @@ jobs:
       - name: Test Electron security
         run: node --test electron/security.test.js
 
+      - name: Test broker gateway in the local Worker runtime
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          npx --no-install wrangler types --config tradovate-proxy/wrangler.gateway.jsonc tradovate-proxy/gateway-configuration.d.ts
+          npx --no-install tsc -p tradovate-proxy/tsconfig.gateway.json
+          node --test tradovate-proxy/gateway.test.mjs
+
       - name: Set up Deno
         uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
@@ -62,7 +74,12 @@ jobs:
           coach-voice/src
 
       - name: Build web app
+        if: ${{ !inputs.gateway_preview }}
         run: npm run build
+
+      - name: Build web app with prelive broker gateway
+        if: inputs.gateway_preview
+        run: npm run build -- --configuration=production,gateway-preview
 
       - name: Save verified web build
         if: inputs.publish_artifact

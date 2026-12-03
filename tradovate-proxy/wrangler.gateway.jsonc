@@ -1,0 +1,23 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "trade-journal-tradovate-gateway-prelive",
+  "main": "gateway.ts",
+  // Keep local tests on the runtime supported by the pinned Wrangler.
+  "compatibility_date": "2026-07-02",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "upload_source_maps": true,
+  "routes": [{ "pattern": "tv-proxy-prelive.nvzn-journal.com", "custom_domain": true }],
+  "vars": {
+    "SUPABASE_URL": "https://elbcjsewyqptrckdydha.supabase.co",
+    "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_CxCruicDoUcsyrWAxElHHQ_c1rrwRUS"
+  },
+  // Separate preview namespaces. These are approximate, per-location controls.
+  "ratelimits": [
+    { "name": "IP_LIMIT", "namespace_id": "2026120201", "simple": { "limit": 600, "period": 60 } },
+    { "name": "USER_LIMIT", "namespace_id": "2026120202", "simple": { "limit": 300, "period": 60 } },
+    { "name": "LOGIN_LIMIT", "namespace_id": "2026120203", "simple": { "limit": 20, "period": 60 } }
+  ],
+  "observability": { "enabled": true, "head_sampling_rate": 0.1 }
+}
