@@ -11,6 +11,10 @@ import { parsePerformanceCsv } from '../utils/tradovate-performance.utils';
 import { AccessPolicyService } from './access-policy.service';
 import { BrokerAccountRequest, brokerAccountKey } from '../../features/integrations/sync-status/broker-sync.model';
 
+const TOKEN_RENEWAL_LEAD_MS = 15 * 60_000;
+const TOKEN_RENEWAL_RETRY_MS = 30_000;
+const TOKEN_RENEWAL_TIMEOUT_MS = 15_000;
+
 export interface TradovateFill {
     id: number;
     symbol: string;
@@ -167,6 +171,7 @@ export class TradovateService {
     private loadedForUser: string | null = null;
     /** Per-connection renewal timers. Keyed by connectionId. */
     private renewalTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    private readonly pendingRenewals = new Map<string, { connection: TradovateConnection; promise: Promise<void> }>();
 
     // Multi-account support. allConnections holds EVERY row including
     // soft-removed ones (they must survive locally so pushes never resurrect
@@ -239,11 +244,17 @@ export class TradovateService {
         const online = () => {
             const session = this.auth.session();
             if (session && !this.loadedForUser) void this.loadForUser(session.user.id);
+            this.refreshConnectionsOnWake();
         };
+        const visible = () => { if (document.visibilityState === 'visible') this.refreshConnectionsOnWake(); };
         window.addEventListener('online', online);
+        window.addEventListener('focus', visible);
+        document.addEventListener('visibilitychange', visible);
         this.destroyRef.onDestroy(() => {
             subscription.unsubscribe();
             window.removeEventListener('online', online);
+            window.removeEventListener('focus', visible);
+            document.removeEventListener('visibilitychange', visible);
             this.resetConnections();
         });
     }
@@ -505,6 +516,7 @@ export class TradovateService {
     private resetConnections(): void {
         for (const t of this.renewalTimers.values()) clearTimeout(t);
         this.renewalTimers.clear();
+        this.pendingRenewals.clear();
         this.connectionScope.set(null);
         this.loadedForUser = null;
         this.applyConnections([], null);
@@ -519,34 +531,32 @@ export class TradovateService {
     }
 
     /**
-     * Add a new connection. If a soft-removed connection matches the same
-     * credentials (direct auth: username + environment; otherwise: name +
-     * environment), it is REVIVED — removed flips back to false and its row,
-     * accounts, and history are reused instead of creating a duplicate.
+     * Signing into the same direct broker login (username + environment) reuses
+     * its connection ID. Explicitly signing in also revives a closed or removed
+     * connection. This keeps its accounts and trade history attached.
      */
     addConnection(name: string, token: string, config: TradovateConnection['config'], tokenExpiresAt?: string, mdToken?: string): string {
         this.assertConnectionOwner();
-        const revivable = this.allConnections().find(c =>
-            c.removed &&
-            c.config.environment === config.environment &&
-            (config.username
+        const matching = this.allConnections().filter(c => c.config.environment === config.environment &&
+            c.config.authMode === config.authMode && (config.authMode === 'direct' && config.username
                 ? c.config.username === config.username
-                : c.name === name)
-        );
+                : c.removed && c.name === name));
+        const existing = matching.find(c => !c.removed && !c.disabled) ?? matching[0];
 
-        if (revivable) {
+        if (existing) {
             this.allConnections.update(conns =>
-                conns.map(c => c.id === revivable.id
-                    ? { ...c, removed: false, name, token, mdToken, config, ...(tokenExpiresAt ? { tokenExpiresAt } : {}) }
+                conns.map(c => c.id === existing.id
+                    ? { ...c, removed: false, disabled: false, name, token, mdToken, config, tokenExpiresAt }
                     : c)
             );
-            this.clearExpiredConnection(revivable.id);
+            this.clearExpiredConnection(existing.id);
+            this.accountCache.set([]);
             if (this.connections().length === 1) {
-                this.activeConnectionId.set(revivable.id);
+                this.activeConnectionId.set(existing.id);
             }
             this.saveConnections();
-            if (tokenExpiresAt) this.scheduleRenewal(revivable.id);
-            return revivable.id;
+            this.scheduleRenewal(existing.id);
+            return existing.id;
         }
 
         const newConnection: TradovateConnection = {
@@ -580,7 +590,7 @@ export class TradovateService {
     updateConnectionToken(connectionId: string, token: string, tokenExpiresAt?: string, mdToken?: string): void {
         this.allConnections.update(conns =>
             conns.map(c => c.id === connectionId
-                ? { ...c, token, mdToken, ...(tokenExpiresAt !== undefined ? { tokenExpiresAt } : {}) }
+                ? { ...c, token, mdToken, tokenExpiresAt }
                 : c)
         );
         this.clearExpiredConnection(connectionId);
@@ -588,7 +598,7 @@ export class TradovateService {
         // Token-only change: the token is never persisted server-side, so mirror
         // to the offline cache but skip the cloud push (metadata is unchanged).
         this.writeConnectionsCache();
-        if (tokenExpiresAt) this.scheduleRenewal(connectionId);
+        this.scheduleRenewal(connectionId);
     }
 
     /**
@@ -597,7 +607,7 @@ export class TradovateService {
      */
     reconnectConnection(connectionId: string, password: string): Observable<void> {
         const scope = this.captureBroker();
-        const conn = this.allConnections().find(c => c.id === connectionId);
+        const conn = this.connections().find(c => c.id === connectionId);
         if (!conn) return throwError(() => new Error('Connection not found'));
         if (conn.config.authMode !== 'direct' || !conn.config.username) {
             return throwError(() => new Error('Cannot auto-reconnect OAuth connections'));
@@ -611,15 +621,23 @@ export class TradovateService {
         const headers = new HttpHeaders({ 'Content-Type': 'application/json', 'Accept': 'application/json' });
 
         return this.http.post<TradovateAuthResponse>(authUrl, { locale: 'en', login: username, password }, { headers }).pipe(
+            timeout(30_000),
+            catchError(err => throwError(() => new Error(
+                err?.status === 401 || err?.status === 403
+                    ? 'Tradovate rejected the sign-in. Check your password and try again.'
+                    : 'Could not reach Tradovate. Please try again.'
+            ))),
             map(res => {
                 this.userSession.assertCurrent(scope);
+                this.access.assertAction('connect');
+                const current = this.connections().find(c => c.id === connectionId);
+                if (!current || !this.sameBrokerCredential(conn, current) || current.config.username !== username) {
+                    throw new Error('This connection changed while signing in. Please try again.');
+                }
                 const token = res.d?.access_token || res.d?.accessToken || res.access_token || res.accessToken;
-                if (!token) throw new Error(res.errorText || 'No access token received');
+                if (!token) throw new Error('Tradovate rejected the sign-in. Check your password and try again.');
                 this.updateConnectionToken(connectionId, token, this.parseExpiresAt(res), res.d?.mdAccessToken ?? res.mdAccessToken);
-            }),
-            catchError(err => throwError(() => new Error(
-                err.error?.errorText || err.message || 'Reconnection failed'
-            )))
+            })
         );
     }
 
@@ -678,6 +696,7 @@ export class TradovateService {
      */
     disableConnection(connectionId: string): void {
         this.access.assertAction('save');
+        this.clearRenewalTimer(connectionId);
         this.allConnections.update(conns =>
             conns.map(c => c.id === connectionId ? { ...c, disabled: true } : c)
         );
@@ -695,6 +714,7 @@ export class TradovateService {
             conns.map(c => c.id === connectionId ? { ...c, disabled: false } : c)
         );
         this.saveConnections();
+        this.scheduleRenewal(connectionId);
     }
 
     /**
@@ -714,6 +734,7 @@ export class TradovateService {
      * Also clears the token from the stored connection so it doesn't survive an app restart.
      */
     markConnectionExpired(connectionId: string): void {
+        this.clearRenewalTimer(connectionId);
         this.expiredConnectionIds.update(ids =>
             ids.includes(connectionId) ? ids : [...ids, connectionId]
         );
@@ -756,67 +777,96 @@ export class TradovateService {
     }
 
     /**
-     * Schedule automatic renewal for a connection at ~75% of its remaining
-     * token lifetime (minimum 60 s). Cancels any existing timer for the same id.
+     * Schedule renewal before expiry or retry a transient failure while the
+     * current token is still valid. Cancels any existing timer for the same id.
      * If the token is already past expiry, marks the connection expired immediately.
      */
-    private scheduleRenewal(connectionId: string): void {
+    private scheduleRenewal(connectionId: string, retry = false): void {
         this.clearRenewalTimer(connectionId);
         if (!this.hasConnectionOwner()) return;
-        const conn = this.allConnections().find(c => c.id === connectionId);
+        const conn = this.connections().find(c => c.id === connectionId);
         if (!conn || !conn.token || !conn.tokenExpiresAt) return;
 
-        const remaining = new Date(conn.tokenExpiresAt).getTime() - Date.now();
+        const remaining = Date.parse(conn.tokenExpiresAt) - Date.now();
+        if (!Number.isFinite(remaining)) return;
         if (remaining <= 0) {
             this.markConnectionExpired(connectionId);
             return;
         }
 
-        const renewIn = Math.max(remaining * 0.75, 60_000);
+        // Bound short-lived tokens without a zero-delay loop after renewal.
+        const renewIn = retry ? Math.min(TOKEN_RENEWAL_RETRY_MS, remaining)
+            : remaining > TOKEN_RENEWAL_LEAD_MS ? remaining - TOKEN_RENEWAL_LEAD_MS
+                : Math.max(1_000, Math.min(TOKEN_RENEWAL_RETRY_MS, remaining / 2));
         if (isDevMode()) {
             console.log(`[TradovateService] ${conn.name}: renewal in ${Math.round(renewIn / 60_000)} min`);
         }
         const scope = this.connectionScope()!;
         this.renewalTimers.set(connectionId, setTimeout(() => {
+            this.renewalTimers.delete(connectionId);
             if (this.userSession.isCurrent(scope) && this.hasConnectionOwner()) void this.renewToken(connectionId);
         }, renewIn));
     }
 
-    /** Renew the token for one connection via /auth/renewAccessToken. */
-    private async renewToken(connectionId: string): Promise<void> {
-        if (!this.hasConnectionOwner() || !this.access.canAct('connect')) return;
-        const scope = this.captureBroker();
-        const conn = this.allConnections().find(c => c.id === connectionId);
-        if (!conn || !conn.token || conn.removed) return;
+    /** Share the renewal across this tab's timer, wake, sync and live stream. */
+    private renewToken(connectionId: string): Promise<void> {
+        if (!this.hasConnectionOwner() || !this.access.canAct('connect')) return Promise.resolve();
+        const conn = this.connections().find(c => c.id === connectionId);
+        if (!conn?.token) return Promise.resolve();
+        if (conn.tokenExpiresAt && Date.parse(conn.tokenExpiresAt) <= Date.now()) {
+            this.markConnectionExpired(connectionId);
+            return Promise.resolve();
+        }
+        const pending = this.pendingRenewals.get(connectionId);
+        if (pending && this.sameBrokerCredential(pending.connection, conn)) return pending.promise;
+        const promise = this.requestRenewal(conn).finally(() => {
+            if (this.pendingRenewals.get(connectionId)?.promise === promise) this.pendingRenewals.delete(connectionId);
+        });
+        this.pendingRenewals.set(connectionId, { connection: conn, promise });
+        return promise;
+    }
 
-        const renewUrl = this.proxify(
-            (conn.config.environment === 'live' ? this.liveBaseUrl : this.demoBaseUrl) + '/auth/renewAccessToken'
-        );
+    private sameBrokerCredential(a: TradovateConnection, b: TradovateConnection): boolean {
+        return a.token === b.token && a.tokenExpiresAt === b.tokenExpiresAt && a.config.environment === b.config.environment;
+    }
+
+    private async requestRenewal(conn: TradovateConnection): Promise<void> {
+        const scope = this.captureBroker();
+        const currentConnection = () => {
+            if (!this.userSession.isCurrent(scope) || !this.hasConnectionOwner() || this.destroyRef.destroyed) return;
+            const current = this.connections().find(c => c.id === conn.id);
+            return current && this.sameBrokerCredential(conn, current) ? current : undefined;
+        };
+        const renewUrl = `${this.getBaseUrlFor(conn)}/auth/renewAccessToken`;
         const headers = new HttpHeaders({ 'Authorization': `Bearer ${conn.token}`, 'Accept': 'application/json' });
 
         try {
             const res = await firstValueFrom(
-                this.http.post<TradovateAuthResponse>(renewUrl, {}, { headers })
+                this.http.get<TradovateAuthResponse>(renewUrl, { headers }).pipe(timeout(TOKEN_RENEWAL_TIMEOUT_MS))
             );
-            this.userSession.assertCurrent(scope);
+            const current = currentConnection();
+            if (!current) return;
             const token = res.d?.access_token || res.d?.accessToken || res.access_token || res.accessToken;
-            if (!token) throw new Error('No access token in renewal response');
-            this.updateConnectionToken(connectionId, token, this.parseExpiresAt(res), res.d?.mdAccessToken ?? res.mdAccessToken);
+            const expiry = this.parseExpiresAt(res);
+            if (!token || !expiry || Date.parse(expiry) <= Date.now()) throw new Error('Invalid token renewal response');
+            this.updateConnectionToken(conn.id, token, expiry, res.d?.mdAccessToken ?? res.mdAccessToken ?? current.mdToken);
             if (isDevMode()) console.log(`[TradovateService] Token renewed for ${conn.name}`);
-        } catch (err: any) {
-            if (!this.userSession.isCurrent(scope)) return;
-            if (err?.status === 401 || err?.status === 403) this.markConnectionExpired(connectionId);
-            if (isDevMode()) console.warn(`[TradovateService] Token renewal failed for ${conn.name}:`, err);
+        } catch (err) {
+            if (!currentConnection()) return;
+            const status = (err as { status?: number } | null)?.status;
+            if (status === 401 || status === 403) this.markConnectionExpired(conn.id);
+            else this.scheduleRenewal(conn.id, true);
+            if (isDevMode()) console.warn(`[TradovateService] Token renewal failed for ${conn.name}`, status ?? 'unknown');
         }
     }
 
     /**
      * Ensure the token for a connection is fresh before long-running work.
-     * Renews immediately if the token is within 5 minutes of expiry.
+     * Renews immediately if the token is approaching expiry.
      */
     async ensureFreshToken(connectionId: string): Promise<void> {
-        if (!this.hasConnectionOwner()) return;
-        const conn = this.allConnections().find(c => c.id === connectionId);
+        if (!this.hasConnectionOwner() || !this.access.canAct('connect')) return;
+        const conn = this.connections().find(c => c.id === connectionId);
         if (!conn || !conn.token || !conn.tokenExpiresAt) return;
 
         const remaining = new Date(conn.tokenExpiresAt).getTime() - Date.now();
@@ -824,9 +874,14 @@ export class TradovateService {
             this.markConnectionExpired(connectionId);
             return;
         }
-        if (remaining < 5 * 60_000) {
+        if (remaining <= TOKEN_RENEWAL_LEAD_MS) {
             await this.renewToken(connectionId);
         }
+    }
+
+    private refreshConnectionsOnWake(): void {
+        if (!this.hasConnectionOwner() || !this.access.canAct('connect')) return;
+        for (const conn of this.connections()) void this.ensureFreshToken(conn.id);
     }
 
     /** Schedule renewals for all connections that have a valid token + expiry. */
@@ -890,7 +945,9 @@ export class TradovateService {
         return this.http.get<T>(`${this.getBaseUrlFor(conn)}${endpoint}`, { headers, params }).pipe(
             tap(() => this.userSession.assertCurrent(scope)),
             catchError(err => {
-                if (this.userSession.isCurrent(scope) && err?.status === 401) this.markConnectionExpired(conn.id);
+                const current = this.connections().find(c => c.id === conn.id);
+                if (this.userSession.isCurrent(scope) && err?.status === 401 && current &&
+                    this.sameBrokerCredential(conn, current)) this.markConnectionExpired(conn.id);
                 return throwError(() => err);
             })
         );
@@ -1795,6 +1852,7 @@ export class TradovateService {
             try { this.requireToken(); } catch (e) { return throwError(() => e); }
         }
 
+        const requestConnection = conn ?? this.activeConnection();
         const token = conn ? conn.token : this.getToken()!;
         const rptUrl = conn ? this.getRptUrlFor(conn) : this.getRptUrl();
         const url = `${rptUrl}/reports/requestreport`;
@@ -1891,8 +1949,10 @@ export class TradovateService {
                 if (res.errorText) {
                     const err = new Error(`Performance Report API: ${res.errorText}`);
                     if (this.isAuthError({ message: res.errorText })) {
-                        const connId = conn?.id ?? this.activeConnectionId();
-                        if (connId) this.markConnectionExpired(connId);
+                        const current = this.connections().find(c => c.id === requestConnection?.id);
+                        if (requestConnection && current && this.sameBrokerCredential(requestConnection, current)) {
+                            this.markConnectionExpired(current.id);
+                        }
                         (err as any).isAuthError = true;
                     }
                     return throwError(() => err);

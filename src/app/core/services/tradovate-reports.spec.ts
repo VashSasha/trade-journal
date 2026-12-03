@@ -27,6 +27,7 @@ describe('broker reports fail closed', () => {
         service.captureBroker = () => ({ userId: 'owner', signal: new AbortController().signal });
         service.requireToken = () => undefined;
         service.getToken = () => 'token';
+        service.activeConnection = () => null;
         service.getRptUrl = () => 'https://reports.example';
         service.userSession = { assertCurrent: () => undefined };
         service.http = { post };
@@ -48,6 +49,7 @@ describe('broker reports fail closed', () => {
         service.captureBroker = () => ({ userId: 'owner', signal: new AbortController().signal });
         service.requireToken = () => undefined;
         service.getToken = () => 'token';
+        service.activeConnection = () => null;
         service.getRptUrl = () => 'https://reports.example';
         service.userSession = { assertCurrent: () => undefined };
         service.http = { post };

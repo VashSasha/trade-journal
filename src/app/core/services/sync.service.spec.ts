@@ -287,6 +287,26 @@ describe('broker sync user isolation', () => {
         expect(retry).toHaveLength(1); expect(retry[0].fromDate).toBeNull();
     });
 
+    it('imports only the new connection without overwriting other broker results or the global checkpoint', async () => {
+        const state = setupPartial();
+        const originalFrom = new Date('2026-08-01T00:00:00Z');
+        await state.sync.syncFrom(originalFrom);
+        const failed = state.sync.accountResults().find(r => r.accountId === 2);
+        const before = state.sync.lastSyncTime();
+        state.markSynced.mockClear();
+        expect(await state.sync.syncConnection('connection-B')).toBe(0);
+        const [from, , accounts] = state.getAccountTradeReports.mock.calls[1];
+        expect(from).toBeNull();
+        expect(accounts).toMatchObject([{ connectionId: 'connection-B', accountId: 3, fromDate: null }]);
+        expect(state.markSynced).toHaveBeenCalledExactlyOnceWith('connection-B');
+        expect(state.sync.lastSyncTime()).toEqual(before);
+        expect(state.sync.accountResults().find(r => r.accountId === 2)).toEqual(failed);
+        expect(state.sync.syncWarning()).toBeNull();
+        state.reports[1].error = undefined;
+        await state.sync.retryFailedAccounts();
+        expect(state.getAccountTradeReports.mock.calls[2][2]).toMatchObject([{ accountId: 2, fromDate: originalFrom }]);
+    });
+
     it('quarantines an ambiguous duplicate on one account without preventing a different account from saving', async () => {
         const state = setupPartial();
         state.stored[0].externalId = 'legacy_2026-09-23T13:00:00Z';

@@ -1,0 +1,23 @@
+<div class="broker-reconnect">
+    @if (!username()) {
+        <p>Needs reconnect · Use Add connection to sign in to Tradovate again.</p>
+    } @else if (!open()) {
+        <p>Needs reconnect · Saved trades are still available.</p>
+        <button #openButton type="button" class="btn-secondary" (click)="start()">Reconnect</button>
+    } @else {
+        <form class="broker-reconnect__form" (submit)="submit($event, passwordInput)">
+            <label class="broker-reconnect__field">
+                <span>Tradovate password for <strong>{{ username() }}</strong></span>
+                <input #passwordInput type="password" class="form-input" required autocomplete="current-password"
+                       name="password" [disabled]="pending()" />
+            </label>
+            <div class="broker-reconnect__actions">
+                <button type="submit" class="btn-primary" [disabled]="pending()">{{ pending() ? 'Connecting…' : 'Reconnect' }}</button>
+                <button type="button" class="btn-secondary" (click)="cancel()" [disabled]="pending()">Cancel</button>
+            </div>
+        </form>
+        @if (error()) {
+            <p class="broker-reconnect__error" role="alert">{{ error() }}</p>
+        }
+    }
+</div>

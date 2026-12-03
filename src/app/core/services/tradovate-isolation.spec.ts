@@ -87,7 +87,7 @@ describe('Tradovate credential owner isolation', () => {
     beforeEach(() => { vi.useFakeTimers(); localStorage.clear(); });
     afterEach(() => {
         TestBed.resetTestingModule();
-        vi.clearAllTimers(); vi.useRealTimers(); localStorage.clear();
+        vi.clearAllTimers(); vi.useRealTimers(); vi.restoreAllMocks(); localStorage.clear();
     });
 
     it('waits for restored authentication before exposing credentials or scheduling expiry', async () => {
@@ -219,18 +219,92 @@ describe('Tradovate credential owner isolation', () => {
         nearExpiry.tokenExpiresAt = new Date(Date.now() + 120_000).toISOString();
         cache('A', [nearExpiry]);
         const { service, repo, http, changeUser } = setup('A'); await settle();
-        const response = deferred<{ accessToken: string }>();
-        http.post.mockReturnValue(from(response.promise));
+        const response = deferred<{ accessToken: string; expirationTime: string }>();
+        http.get.mockReturnValue(from(response.promise));
         const pending = service.ensureFreshToken('valid');
-        expect(http.post).toHaveBeenCalledOnce();
+        expect(http.get).toHaveBeenCalledOnce();
         changeUser('B');
         await vi.advanceTimersByTimeAsync(0); await settle();
         repo.queueConnectionUpserts.mockClear();
-        response.resolve({ accessToken: 'dummy-renewed-A' });
+        response.resolve({ accessToken: 'dummy-renewed-A', expirationTime: new Date(Date.now() + 90 * 60_000).toISOString() });
         await pending; await settle();
         expect(service.connections()).toEqual([]);
         expect(localStorage.getItem(CACHE)).not.toContain('dummy-renewed-A');
         expect(repo.queueConnectionUpserts).not.toHaveBeenCalled();
+    });
+
+    it('uses GET and shares an approaching-expiry renewal between wake and sync', async () => {
+        const nearExpiry = connection();
+        nearExpiry.config.environment = 'live';
+        nearExpiry.tokenExpiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
+        cache('A', [nearExpiry]);
+        const { service, repo, http } = setup('A'); await settle();
+        repo.queueConnectionUpserts.mockClear();
+        const response = deferred<{ accessToken: string; expirationTime: string }>();
+        http.get.mockReturnValue(from(response.promise));
+        vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.dispatchEvent(new Event('focus'));
+        window.dispatchEvent(new Event('online'));
+        const syncing = service.ensureFreshToken('valid');
+        expect(http.get).toHaveBeenCalledOnce();
+        const [url, options] = http.get.mock.calls[0];
+        expect(url).toMatch(/live\.tradovateapi\.com\/v1\/auth\/renewAccessToken$/);
+        expect(options.headers.get('Authorization')).toBe('Bearer dummy-valid');
+        expect(http.post).not.toHaveBeenCalled();
+
+        const expirationTime = new Date(Date.now() + 90 * 60_000).toISOString();
+        response.resolve({ accessToken: 'dummy-renewed', expirationTime });
+        await syncing;
+        expect(service.activeConnection()).toMatchObject({ id: 'valid', token: 'dummy-renewed',
+            tokenExpiresAt: expirationTime, mdToken: nearExpiry.mdToken, accounts: nearExpiry.accounts });
+        expect(repo.queueConnectionUpserts).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(1);
+    });
+
+    it('retries a transient renewal failure and only clears credentials on auth rejection', async () => {
+        const nearExpiry = connection();
+        nearExpiry.tokenExpiresAt = new Date(Date.now() + 2 * 60_000).toISOString();
+        cache('A', [nearExpiry]);
+        const { service, http } = setup('A'); await settle();
+        http.get.mockReturnValueOnce(throwError(() => ({ status: 503 })))
+            .mockReturnValueOnce(throwError(() => ({ status: 401 })));
+        await service.ensureFreshToken('valid');
+        expect(service.activeConnection()?.token).toBe(nearExpiry.token);
+        expect(service.expiredConnectionIds()).toEqual([]);
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(http.get).toHaveBeenCalledTimes(2);
+        expect(service.activeConnection()).toMatchObject({ id: 'valid', token: '', accounts: nearExpiry.accounts });
+        expect(service.expiredConnectionIds()).toEqual(['valid']);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('leaves a newer reconnect intact after an older renewal or account read fails', async () => {
+        const nearExpiry = connection();
+        nearExpiry.tokenExpiresAt = new Date(Date.now() + 2 * 60_000).toISOString();
+        cache('A', [nearExpiry]);
+        const { service, http } = setup('A'); await settle();
+        const oldRenewal = deferred<void>();
+        const oldRead = deferred<void>();
+        const denied = { status: 401 };
+        const failAfter = (gate: Promise<void>) => from(gate.then(() => { throw denied; }));
+        http.get.mockReturnValueOnce(failAfter(oldRenewal.promise)).mockReturnValueOnce(failAfter(oldRead.promise));
+        const pending = service.ensureFreshToken('valid');
+        const accounts = expect(firstValueFrom(service.getAccountsForConnection(service.activeConnection()!))).rejects.toEqual(denied);
+        service.updateConnectionToken('valid', 'dummy-new-login', new Date(Date.now() + 90 * 60_000).toISOString());
+        oldRenewal.resolve(); oldRead.resolve();
+        await Promise.all([pending, accounts]);
+        expect(service.activeConnection()?.token).toBe('dummy-new-login');
+        expect(service.expiredConnectionIds()).toEqual([]);
+    });
+
+    it('does not try to renew an already expired token when the app wakes', async () => {
+        cache('A', [connection()]);
+        const { service, http } = setup('A'); await settle();
+        vi.setSystemTime(Date.now() + 61 * 60_000);
+        window.dispatchEvent(new Event('online'));
+        expect(http.get).not.toHaveBeenCalled();
+        expect(service.expiredConnectionIds()).toEqual(['valid']);
     });
 
     it('shares concurrent reads and persistence for each broker endpoint, with no stale cache', async () => {
@@ -299,6 +373,57 @@ describe('Tradovate credential owner isolation', () => {
         const rows = repo.queueConnectionUpserts.mock.calls[0][0];
         expect(rows[0].data).not.toHaveProperty('token');
         expect(rows[0].data).not.toHaveProperty('mdToken');
+    });
+
+    it('reuses a saved login in the same environment without dropping its history', async () => {
+        const saved = { ...connection('broker', true), lastSyncedAt: '2026-09-01T00:00:00Z' };
+        cache('A', [saved]);
+        const { service, repo, http } = setup('A'); await settle();
+        http.post.mockReturnValue(of({ d: { access_token: 'dummy-reauth' } }));
+        const { connectionId } = await firstValueFrom(service.simpleLogin('fixture', 'test-password', 'Broker', 'demo'));
+        expect(connectionId).toBe(saved.id);
+        expect(service.connections()).toMatchObject([{
+            id: saved.id, accounts: saved.accounts, lastSyncedAt: saved.lastSyncedAt,
+            token: 'dummy-reauth', tokenExpiresAt: undefined,
+        }]);
+        expect(service.expiredConnections()).toEqual([]);
+        expect(JSON.stringify(repo.queueConnectionUpserts.mock.calls)).not.toMatch(/test-password|dummy-reauth/);
+
+        const live = await firstValueFrom(service.simpleLogin('fixture', 'test-password', 'Live Broker', 'live'));
+        expect(live.connectionId).not.toBe(saved.id);
+        expect(service.connections()).toHaveLength(2);
+        expect(http.post.mock.lastCall?.[0]).toContain('tv-live.tradovateapi.com/authorize');
+    });
+
+    it('reconnects the existing live connection and clears the old expiry when the broker omits one', async () => {
+        const saved = connection('broker', true);
+        saved.config.environment = 'live';
+        cache('A', [saved]);
+        const { service, repo, http } = setup('A'); await settle();
+        expect(service.expiredConnections()).toHaveLength(1);
+        repo.queueConnectionUpserts.mockClear();
+        http.post.mockReturnValue(of({ accessToken: 'dummy-reauth' }));
+        await firstValueFrom(service.reconnectConnection('broker', 'test-password'));
+        expect(http.post.mock.lastCall?.[0]).toContain('tv-live.tradovateapi.com/authorize');
+        expect(service.connections()).toMatchObject([{
+            id: saved.id, token: 'dummy-reauth', tokenExpiresAt: undefined, accounts: saved.accounts,
+        }]);
+        expect(service.expiredConnections()).toEqual([]);
+        expect(repo.queueConnectionUpserts).not.toHaveBeenCalled();
+    });
+
+    it('does not attach a late reconnect token after the broker is disconnected', async () => {
+        cache('A', [connection('broker', true)]);
+        const { service, http } = setup('A'); await settle();
+        const delayed = deferred<{ accessToken: string }>();
+        http.post.mockReturnValue(from(delayed.promise));
+        const reconnected = expect(firstValueFrom(service.reconnectConnection('broker', 'test-password')))
+            .rejects.toThrow('This connection changed');
+        service.removeConnection('broker');
+        delayed.resolve({ accessToken: 'dummy-reauth' });
+        await reconnected;
+        expect(service.settingsConnections()).toEqual([]);
+        expect(localStorage.getItem(CACHE)).not.toContain('dummy-reauth');
     });
 
     it('unsubscribes and stops renewal timers when destroyed', async () => {

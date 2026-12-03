@@ -1,7 +1,7 @@
 import { afterNextRender, Component, DestroyRef, ElementRef, Injector, signal, inject, viewChild } from '@angular/core';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { FormsModule } from '@angular/forms';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, timeout } from 'rxjs';
 import { TradovateService, TradovateConnection } from '../../../../core/services/tradovate.service';
 import { SyncService } from '../../../../core/services/sync.service';
 import { AccountSettingsService } from '../../../../core/services/account-settings.service';
@@ -11,11 +11,12 @@ import { UserSessionService } from '../../../../core/services/user-session.servi
 import { BrokerSyncStatusComponent } from '../../sync-status/broker-sync-status.component';
 import { BrokerPickerComponent } from '../../broker-picker/broker-picker.component';
 import { BrokerId, TRADOVATE_BROKER } from '../../broker-picker/broker-catalog';
+import { BrokerReconnectComponent } from '../broker-reconnect/broker-reconnect.component';
 
 @Component({
     selector: 'app-tradovate-settings',
     standalone: true,
-    imports: [ReactiveFormsModule, FormsModule, BrokerSyncStatusComponent, BrokerPickerComponent],
+    imports: [ReactiveFormsModule, FormsModule, BrokerSyncStatusComponent, BrokerPickerComponent, BrokerReconnectComponent],
     templateUrl: './tradovate-settings.component.html',
     styleUrl: './tradovate-settings.component.scss'
 })
@@ -35,14 +36,13 @@ export class TradovateSettingsComponent {
     readonly tradovateBroker = TRADOVATE_BROKER;
 
     configForm: FormGroup;
-    isSaved = signal(false);
     showSecret = signal(false);
     isConnecting = signal(false);
     showAddConnection = signal(false);
 
     // Sync state
     syncError = signal<string | null>(null);
-    syncResult = signal<number | null>(null);
+    connectionNotice = signal<string | null>(null);
     customFromDate = signal(this.defaultFromDate(30));
     activePreset = signal<number | null | undefined>(30);
 
@@ -78,26 +78,12 @@ export class TradovateSettingsComponent {
         if (this.isSyncing()) return;
         if (!this.demo.requireAccount('sync')) return;
         this.syncError.set(null);
-        this.syncResult.set(null);
+        this.connectionNotice.set(null);
         const fromDate = new Date(this.customFromDate() + 'T00:00:00');
         try {
-            const count = await this.syncService.syncFrom(fromDate);
-            this.syncResult.set(count);
+            await this.syncService.syncFrom(fromDate);
         } catch (err: any) {
             // SyncService owns the shared result, including targeted retries.
-            if (!this.syncService.lastError()) this.syncError.set(err.message || 'Sync failed');
-        }
-    }
-
-    async fullSync(): Promise<void> {
-        if (this.isSyncing()) return;
-        if (!this.demo.requireAccount('sync')) return;
-        this.syncError.set(null);
-        this.syncResult.set(null);
-        try {
-            const count = await this.syncService.fullSync();
-            this.syncResult.set(count);
-        } catch (err: any) {
             if (!this.syncService.lastError()) this.syncError.set(err.message || 'Sync failed');
         }
     }
@@ -145,32 +131,47 @@ export class TradovateSettingsComponent {
         const scope = this.session.capture();
         this.isConnecting.set(true);
         this.syncError.set(null);
+        this.connectionNotice.set(null);
         const values = this.configForm.value;
+        this.configForm.patchValue({ password: '' });
+        this.showSecret.set(false);
+        let readyToImport: string | undefined;
         try {
             const { connectionId } = await firstValueFrom(this.tradovateService.simpleLogin(
-            values.username,
-            values.password,
-            values.connectionName || 'Tradovate Account',
-            values.environment || 'demo'
-            ));
+                values.username,
+                values.password,
+                values.connectionName || 'Tradovate Account',
+                values.environment || 'demo'
+            ).pipe(timeout(30_000)));
             this.session.assertCurrent(scope);
-            this.configForm.patchValue({ password: '' });
             const conn = this.tradovateService.connections().find(c => c.id === connectionId);
             if (!conn) throw new Error('Connection changed. Please reconnect.');
-            // The first import must wait for account discovery; otherwise it can
-            // report an empty success before the broker accounts have arrived.
-            await firstValueFrom(this.tradovateService.getAccountsForConnection(conn));
-            this.session.assertCurrent(scope);
             this.showAddConnection.set(false);
             this.selectedBroker.set(null);
-            this.isSaved.set(true);
             this.resetConnectionForm();
-            this.focusAddButton();
-            await this.fullSync();
+            // Sign-in and discovery are separate: a failed report shouldn't
+            // send the trader back through the broker password form.
+            const accounts = await firstValueFrom(this.tradovateService.getAccountsForConnection(conn).pipe(timeout(30_000)));
+            this.session.assertCurrent(scope);
+            if (!accounts.some(account => account.active !== false)) {
+                this.connectionNotice.set('Connected, but Tradovate did not return any active accounts. Check the environment or import a statement.');
+            } else if (this.isSyncing()) {
+                this.connectionNotice.set('Connected. Another import is running. Import trades after it finishes.');
+            } else {
+                readyToImport = connectionId;
+            }
         } catch (err) {
             if (this.session.isCurrent(scope)) this.syncError.set(err instanceof Error ? err.message : 'Connection failed. Please try again.');
         } finally {
             this.isConnecting.set(false);
+            if (!this.showAddConnection()) this.focusAddButton();
+        }
+        if (!readyToImport || !this.session.isCurrent(scope)) return;
+        try { await this.syncService.syncConnection(readyToImport); }
+        catch (err) {
+            if (this.session.isCurrent(scope) && !this.syncService.lastError()) {
+                this.syncError.set(err instanceof Error ? err.message : 'Could not start the import. Please try again.');
+            }
         }
     }
 
@@ -192,13 +193,12 @@ export class TradovateSettingsComponent {
         if (confirm('Delete all trades? This cannot be undone.')) {
             this.tradeService.clearAllTrades();
             this.syncService.clearLog();
-            this.syncResult.set(null);
             this.syncError.set(null);
         }
     }
 
     getConnectionEnvironment(conn: TradovateConnection): string {
-        return conn.config.environment === 'live' ? 'Live' : 'Demo';
+        return conn.config.environment === 'live' ? 'Live' : 'Simulation';
     }
 
     activeAccountCount(conn: TradovateConnection): number {

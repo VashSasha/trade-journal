@@ -14,6 +14,7 @@ import { UserPreferencesReader } from './user-preferences-reader.service';
 
 type Row = Record<string, unknown>;
 type UserTable = 'trades' | 'journal_entries' | 'journal_templates' | 'trading_accounts' | 'tradovate_connections' | 'goals';
+export type UserDataTable = UserTable | 'user_settings';
 type PendingWrite =
   | { table: UserTable; op: 'upsert'; rows: Row[] }
   | { table: UserTable; op: 'delete'; ids: string[] }
@@ -45,7 +46,7 @@ export class UserDataRepo {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running: Promise<void> | null = null;
   private sequence = 0;
-  writeVersion = 0;
+  private readonly writeVersions = new Map<UserDataTable, number>();
   readonly pending = signal(0);
   readonly saveError = signal<string | null>(null);
   readonly canonicalTrades = signal<Trade[]>([]);
@@ -67,12 +68,13 @@ export class UserDataRepo {
 
   private fetchAll(table: UserTable): Promise<Row[]> {
     const scope = this.session.capture();
+    const version = this.writeVersion(table);
     const pending = this.reads.get(table);
-    if (pending && this.session.isCurrent(pending.scope) && pending.version === this.writeVersion) return pending.result;
+    if (pending && this.session.isCurrent(pending.scope) && pending.version === version) return pending.result;
     const result = this.fetchPages(table, scope).finally(() => {
       if (this.reads.get(table)?.result === result) this.reads.delete(table);
     });
-    this.reads.set(table, { scope, version: this.writeVersion, result });
+    this.reads.set(table, { scope, version, result });
     return result;
   }
 
@@ -99,6 +101,8 @@ export class UserDataRepo {
     return (await this.fetchAll('trades')).map(rowToTrade)
       .sort((a, b) => a.entryDate.localeCompare(b.entryDate));
   }
+
+  writeVersion(table: UserDataTable): number { return this.writeVersions.get(table) ?? 0; }
   async fetchConnections(): Promise<Row[]> { return this.fetchAll('tradovate_connections'); }
   queueConnectionUpserts(rows: Row[]): void { this.upsert('tradovate_connections', rows); }
 
@@ -187,7 +191,7 @@ export class UserDataRepo {
     if (isCacheSuspended()) return;
     const {userId} = this.session.capture();
     this.persist(userId, write);
-    this.writeVersion++;
+    this.writeVersions.set(write.table, this.writeVersion(write.table) + 1);
     this.pending.update(count => count + 1);
     if (!this.timer) this.timer = setTimeout(() => {
       this.timer = null;
@@ -297,5 +301,7 @@ export class UserDataRepo {
       if (error) throw error;
     }
     this.session.assertCurrent(scope);
+    // A read started before this server write finished may still be in flight.
+    if (write.table !== 'user_settings') this.reads.delete(write.table);
   }
 }
