@@ -61,6 +61,13 @@ jobs:
           supabase/functions/delete-account
           coach-voice/src
 
+      - name: Verify the broker pilot and its database migrations
+        env:
+          DENO_NO_PACKAGE_JSON: '1'
+        run: |
+          deno check --no-lock --node-modules-dir=none supabase/functions/robinhood-pilot/index.ts
+          deno run --no-prompt --no-lock --node-modules-dir=none --allow-read --allow-env scripts/test-options-broker-import.ts
+
       - name: Build web app
         run: npm run build
 

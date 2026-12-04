@@ -8,6 +8,7 @@ Angular bundle.
 - `migrations/` — SQL schema (profiles table, RLS, signup trigger)
 - `functions/resolve-plan/` — Edge Function that verifies Discord roles and
   writes `profiles.plan` (see `functions/README.md`)
+- `functions/_shared/brokers/` — [read-only options import foundation](./reviews/options-broker-import.md)
 
 ## Applying migrations
 

@@ -340,3 +340,7 @@ supabase secrets set \
 | `STRIPE_PRICE_ANNUAL` | Stripe price id for the annual plan (`create-checkout`) |
 | `SB_SECRET_KEY` | Shared — validates JWTs and performs service-role writes to `billing` / `profiles` |
 | `APP_ORIGIN` | Shared — CORS + Checkout success/cancel and portal return URLs (localhost:4200 always allowed) |
+
+## Robinhood pilot
+
+The `robinhood-pilot` function is off by default. It retrieves read-only options activity for one explicitly configured user, on one allowed web origin. See the [preview setup and statement checks](../reviews/options-broker-import.md#pilot-one-account-on-a-preview-environment).
