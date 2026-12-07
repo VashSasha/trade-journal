@@ -1,5 +1,5 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0';
-import { OptionsImportError } from './options-brokers.ts';
+import { isSnapTradePilotBroker, OPTIONS_BROKERS, OptionsImportError, type SnapTradePilotBroker } from './options-brokers.ts';
 
 export const MAX_SAVED_OPTIONS_OFFSET = 100_000;
 const PAGE_SIZE = 30;
@@ -26,20 +26,26 @@ export function createSavedOptionsStore(admin: Pick<SupabaseClient, 'from'>) {
             if (error) throw failed();
             return !data ? 'new' : data.invited === true && data.erasure_pending === false ? 'active' : 'paused';
         },
-        async listAccounts(ownerId: string) {
-            const { data, error } = await admin.from('broker_import_accounts').select('id')
-                .eq('user_id', ownerId).eq('provider', 'snaptrade').eq('broker', 'robinhood')
+        async listAccounts(ownerId: string, brokers: readonly SnapTradePilotBroker[]) {
+            const { data, error } = await admin.from('broker_import_accounts').select('id,broker')
+                .eq('user_id', ownerId).eq('provider', 'snaptrade').in('broker', brokers)
                 .order('created_at').order('id').limit(100);
             if (error || !data) throw failed();
             // The staging ledger intentionally has no account names/numbers. Keep a stable label without exposing provider IDs.
-            return data.map(({ id }, index) => ({ id, label: `Robinhood investment account ${index + 1}` }));
+            const counts = new Map<SnapTradePilotBroker, number>();
+            return data.map(({ id, broker }) => {
+                if (!isSnapTradePilotBroker(broker)) throw failed();
+                const index = (counts.get(broker) ?? 0) + 1;
+                counts.set(broker, index);
+                return { id, label: `${OPTIONS_BROKERS[broker].name} investment account ${index}` };
+            });
         },
-        async listActivity(ownerId: string, { accountId, date, offset }: HistoryScope): Promise<{ rows: SavedOptionActivity[]; nextOffset: number | null }> {
+        async listActivity(ownerId: string, { accountId, date, offset }: HistoryScope, brokers: readonly SnapTradePilotBroker[]): Promise<{ rows: SavedOptionActivity[]; nextOffset: number | null }> {
             // Text projection preserves exact values; the cash amount is not realized P&L.
             const query = admin.from('broker_option_transactions')
                 .select('transaction_date,activity_type,contract_symbol,units::text,price_per_share::text,amount::text,currency,recorded_fee::text,broker_import_accounts!inner()')
                 .eq('user_id', ownerId).eq('account_id', accountId)
-                .eq('broker_import_accounts.provider', 'snaptrade').eq('broker_import_accounts.broker', 'robinhood');
+                .eq('broker_import_accounts.provider', 'snaptrade').in('broker_import_accounts.broker', brokers);
             if (date) query.eq('transaction_date', date);
             const { data, error } = await query.order('transaction_date', { ascending: false })
                 .order('provider_transaction_id').range(offset, offset + PAGE_SIZE);

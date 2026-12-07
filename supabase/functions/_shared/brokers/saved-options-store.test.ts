@@ -7,6 +7,7 @@ import type { SnapTradePilotClient } from './snaptrade-pilot-client.ts';
 const owner = '11111111-1111-4111-8111-111111111111';
 const other = '22222222-2222-4222-8222-222222222222';
 const localAccount = '33333333-3333-4333-8333-333333333333';
+const webullAccount = '44444444-4444-4444-8444-444444444444';
 const origin = 'https://release-options.trade-journal-2go.pages.dev';
 const date = '2026-11-27';
 const record = {
@@ -21,15 +22,15 @@ Deno.test('saved history uses the owner, broker, date and bounded query and retu
             const url = new URL(String(input));
             assert.equal(url.searchParams.get('user_id'), `eq.${owner}`);
             if (url.pathname.endsWith('/broker_import_accounts')) {
-                assert.equal(url.searchParams.get('select'), 'id');
-                assert.equal(url.searchParams.get('broker'), 'eq.robinhood');
+                assert.equal(url.searchParams.get('select'), 'id,broker');
+                assert.equal(url.searchParams.get('broker'), 'in.(robinhood,webull)');
                 assert.equal(url.searchParams.get('provider'), 'eq.snaptrade');
-                return Promise.resolve(Response.json([{ id: localAccount }]));
+                return Promise.resolve(Response.json([{ id: localAccount, broker: 'robinhood' }, { id: webullAccount, broker: 'webull' }]));
             }
             assert.equal(url.pathname, '/rest/v1/broker_option_transactions');
             assert.equal(url.searchParams.get('account_id'), `eq.${localAccount}`);
             assert.equal(url.searchParams.get('transaction_date'), `eq.${date}`);
-            assert.equal(url.searchParams.get('broker_import_accounts.broker'), 'eq.robinhood');
+            assert.equal(url.searchParams.get('broker_import_accounts.broker'), 'in.(robinhood,webull)');
             assert.equal(url.searchParams.get('offset'), '30');
             assert.equal(url.searchParams.get('limit'), '31');
             assert.equal(url.searchParams.get('order'), 'transaction_date.desc,provider_transaction_id.asc');
@@ -38,8 +39,10 @@ Deno.test('saved history uses the owner, broker, date and bounded query and retu
         },
     } });
     const store = createSavedOptionsStore(admin);
-    assert.deepEqual(await store.listAccounts(owner), [{ id: localAccount, label: 'Robinhood investment account 1' }]);
-    const page = await store.listActivity(owner, { accountId: localAccount, date, offset: 30 });
+    assert.deepEqual(await store.listAccounts(owner, ['robinhood', 'webull']), [
+        { id: localAccount, label: 'Robinhood investment account 1' }, { id: webullAccount, label: 'Webull US investment account 1' },
+    ]);
+    const page = await store.listActivity(owner, { accountId: localAccount, date, offset: 30 }, ['robinhood', 'webull']);
     assert.equal(page.rows.length, 30);
     assert.equal(page.nextOffset, 60);
     assert.deepEqual(page.rows[0], record);
@@ -50,12 +53,18 @@ Deno.test('saved options actions require the beta invite and never touch provide
     const accessed: string[] = [];
     const handler = createRobinhoodPilotHandler({
         pilot: { ownerId: owner, origin: 'http://localhost:4200', provider },
-        beta: { origin, openEnrollment: true, supportsOwner: id => id !== owner, withSession: () => Promise.reject(new Error('Unexpected member lock')) },
+        beta: { origin, openEnrollment: true, supportsOwner: (id, broker) => broker === 'webull' || id !== owner,
+            withSession: () => Promise.reject(new Error('Unexpected member lock')) },
         history: {
             betaMembership: id => Promise.resolve(id === other ? 'active' : 'new'),
-            listAccounts: id => { accessed.push(id); return Promise.resolve([{ id: localAccount, label: 'Options' }]); },
-            listActivity: (id, page) => {
+            listAccounts: (id, brokers) => {
                 accessed.push(id);
+                assert.deepEqual(brokers, id === owner ? ['robinhood'] : ['robinhood', 'webull']);
+                return Promise.resolve([{ id: localAccount, label: 'Options' }]);
+            },
+            listActivity: (id, page, brokers) => {
+                accessed.push(id);
+                assert.deepEqual(brokers, ['robinhood', 'webull']);
                 assert.deepEqual(page, { date, accountId: localAccount, offset: 0 });
                 return Promise.resolve({ rows: [record], nextOffset: null });
             },
@@ -76,6 +85,7 @@ Deno.test('saved options actions require the beta invite and never touch provide
     assert.equal((await call(accounts, `signed-${owner}`)).status, 200);
     assert.equal((await call(accounts, `signed-${other}`, 'https://nvzn-journal.com')).status, 404);
     assert.equal((await call({ ...activity, userId: owner })).status, 400);
+    assert.equal((await call({ ...activity, broker: 'webull' })).status, 400);
     assert.equal((await call({ ...activity, offset: -1 })).status, 400);
     assert.equal((await call({ ...activity, date: '2026-11-31' })).status, 400);
     assert.deepEqual(accessed, [owner]);

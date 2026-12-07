@@ -2,7 +2,7 @@
     <a [routerLink]="workspaceUrl" class="robinhood-pilot__back">Back to broker connections</a>
     <header class="robinhood-pilot__header">
         <div>
-            <h2 id="robinhood-pilot-title">Robinhood pilot</h2>
+            <h2 id="robinhood-pilot-title">{{ brokerName }} preview</h2>
             <p>Read-only options imports for statement reconciliation. Your journal and P&amp;L won’t change.</p>
         </div>
         <button type="button" class="btn-secondary" [disabled]="!!busy()" (click)="refresh()">Refresh status</button>
@@ -14,15 +14,15 @@
     @if (status(); as pilot) {
         @if (pilot.phase === 'disconnecting') {
             <p role="status">
-                Robinhood imports are paused. Your saved records are still here.
+                {{ brokerName }} imports are paused. Your saved records are still here.
                 {{ pilot.canDisconnect ? 'We couldn’t confirm the unlink. Try disconnecting again.' : 'Refresh status after SnapTrade finishes disconnecting.' }}
             </p>
         } @else if (pilot.phase !== 'connected') {
             <div class="robinhood-pilot__group">
-                <p>{{ pilot.phase === 'reconnect' ? 'Reconnect through SnapTrade to keep using the same account.' : 'SnapTrade handles the Robinhood sign-in. NVZN does not ask for your broker password.' }}</p>
+                <p>{{ pilot.phase === 'reconnect' ? 'Reconnect through SnapTrade to keep using the same account.' : 'SnapTrade opens your broker’s sign-in page. NVZN never asks for your login details.' }}</p>
                 <label class="robinhood-pilot__consent">
                     <input type="checkbox" [checked]="agreed()" [disabled]="!!busy()" (change)="agreed.set($any($event.target).checked)" />
-                    <span>I agree to the <a href="https://snaptrade.com/terms-and-conditions" target="_blank" rel="noopener noreferrer">SnapTrade End User Terms</a> and authorize NVZN to import my Robinhood options history through SnapTrade.</span>
+                    <span>I agree to the <a href="https://snaptrade.com/terms-and-conditions" target="_blank" rel="noopener noreferrer">SnapTrade End User Terms</a> and authorize NVZN to import my {{ brokerName }} options history through SnapTrade.</span>
                 </label>
                 <button type="button" class="btn-primary" [disabled]="!agreed() || !!busy()" (click)="connect()">
                     {{ busy() === 'connect' ? 'Opening SnapTrade…' : 'Agree and Continue' }}
@@ -67,7 +67,7 @@
         @if (pilot.canDisconnect) {
             <div class="robinhood-pilot__group">
                 @if (confirmDisconnect()) {
-                    <p id="robinhood-disconnect-copy">Disconnect Robinhood and stop future imports? Your saved records will stay.</p>
+                    <p id="robinhood-disconnect-copy">Disconnect {{ brokerName }} and stop future imports? Your saved records will stay.</p>
                     <div class="robinhood-pilot__actions" role="group" aria-describedby="robinhood-disconnect-copy">
                         <button type="button" class="btn-danger" [disabled]="!!busy()" (click)="disconnect()">
                             {{ busy() === 'disconnect' ? 'Disconnecting…' : 'Confirm disconnect' }}
@@ -76,7 +76,7 @@
                     </div>
                 } @else {
                     <button type="button" class="btn-secondary" [disabled]="!!busy()" (click)="confirmDisconnect.set(true)">
-                        {{ pilot.phase === 'disconnecting' ? 'Retry disconnect' : 'Disconnect Robinhood' }}
+                        {{ pilot.phase === 'disconnecting' ? 'Retry disconnect' : 'Disconnect ' + brokerName }}
                     </button>
                 }
             </div>

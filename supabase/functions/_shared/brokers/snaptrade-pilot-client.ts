@@ -1,11 +1,11 @@
 import { readJson } from '../request-body.ts';
-import { OptionsImportError, UUID_PATTERN } from './options-brokers.ts';
+import { OptionsImportError, SNAPTRADE_PILOTS, type SnapTradePilotBroker, UUID_PATTERN } from './options-brokers.ts';
 import type { ReadSnapTradeTransactions } from './snaptrade-transactions.ts';
 
 export interface SnapTradePilotClient {
     listConnections(): Promise<unknown>;
     listAccounts(): Promise<unknown>;
-    openRobinhoodPortal(redirect: string, reconnect?: string): Promise<string>;
+    openPortal(broker: SnapTradePilotBroker, origin: string, reconnect?: string): Promise<string>;
     readTransactions: ReadSnapTradeTransactions;
     removeConnection?(connectionId: string): Promise<void>;
 }
@@ -34,7 +34,7 @@ function portalUrl(payload: unknown): string {
         if (url.origin === PORTAL_ORIGIN && url.pathname === PORTAL_PATH && !url.username && !url.password && !url.hash &&
             url.searchParams.get('token')) return url.href;
     } catch { /* suppress vendor responses, including launch tokens */ }
-    throw new OptionsImportError('Could not open the Robinhood connection page.', 502);
+    throw new OptionsImportError('Could not open the SnapTrade connection page.', 502);
 }
 
 function createSnapTradeTransport(credentials: SnapTradeCommercialKey, fetcher: typeof fetch, now: () => number) {
@@ -69,12 +69,12 @@ function createSnapTradeTransport(credentials: SnapTradeCommercialKey, fetcher: 
                 await response.body?.cancel().catch(() => undefined);
                 if (remove && response.status === 404) return NOT_FOUND;
                 if (response.status === 429) throw new OptionsImportError('SnapTrade is busy. Wait a moment and try again.', 429);
-                throw new OptionsImportError('Could not reach your Robinhood data. Try again or check the pilot setup.', 502);
+                throw new OptionsImportError('Could not reach SnapTrade. Try again or check the pilot setup.', 502);
             }
             return await readJson(response, MAX_RESPONSE_BYTES);
         } catch (error) {
             if (error instanceof OptionsImportError) throw error;
-            throw new OptionsImportError('Could not reach your Robinhood data. Try again or check the pilot setup.', 502);
+            throw new OptionsImportError('Could not reach SnapTrade. Try again or check the pilot setup.', 502);
         }
     };
 }
@@ -88,10 +88,11 @@ export function createSnapTradePilotClient(credentials: Credentials, fetcher = f
     return {
         listConnections: () => send('/authorizations'),
         listAccounts: () => send('/accounts/all'),
-        async openRobinhoodPortal(redirect, reconnect) {
+        async openPortal(broker, origin, reconnect) {
+            const { slug, route } = SNAPTRADE_PILOTS[broker];
             return portalUrl(await send('/snapTrade/login', {}, {
-                broker: 'ROBINHOOD', connectionType: 'read', connectionPortalVersion: 'v4',
-                customRedirect: redirect, immediateRedirect: true, ...(reconnect ? { reconnect } : {}),
+                broker: slug, connectionType: 'read', connectionPortalVersion: 'v4',
+                customRedirect: new URL(route, origin).href, immediateRedirect: true, ...(reconnect ? { reconnect } : {}),
             }));
         },
         readTransactions({ accountId, startDate, endDate, limit, offset }) {

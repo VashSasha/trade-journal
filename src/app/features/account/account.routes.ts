@@ -35,13 +35,14 @@ export const ACCOUNT_ROUTES: Routes = [
                 loadComponent: () => import('../integrations/settings-page/settings-page.component')
                     .then(m => m.SettingsPageComponent)
             },
-            {
-                // Intentionally unlisted. Use the same plan gate as the regular broker page.
-                path: 'integrations/robinhood',
+            // Intentionally unlisted. The server also checks the preview origin and broker plan.
+            ...(['robinhood', 'webull'] as const).map(optionsBroker => ({
+                path: `integrations/${optionsBroker}`,
+                data: { optionsBroker },
                 canActivate: [planGuard('broker')],
                 loadComponent: () => import('../integrations/robinhood-pilot/robinhood-pilot.component')
                     .then(m => m.RobinhoodPilotComponent)
-            },
+            })),
             {
                 path: 'alerts',
                 loadComponent: () => import('./sections/account-alerts/account-alerts.component')

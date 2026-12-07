@@ -1,13 +1,17 @@
 import { appCorsHeaders, isAllowedAppOrigin } from '../cors.ts';
 import { readJson, RequestError } from '../request-body.ts';
-import { isUtcDate, OptionsImportError, type StageOptionWindow, UUID_PATTERN } from './options-brokers.ts';
+import {
+    isSnapTradePilotBroker, isUtcDate, OPTIONS_BROKERS, OptionsImportError, SNAPTRADE_PILOTS,
+    type SnapTradePilotBroker, type StageOptionWindow, UUID_PATTERN,
+} from './options-brokers.ts';
 import { importSnapTradeOptionWindow } from './snaptrade-transactions.ts';
 import type { SnapTradePilotClient } from './snaptrade-pilot-client.ts';
 import type { createRobinhoodBetaAccess, RobinhoodBetaSession } from './robinhood-beta.ts';
 import { type createSavedOptionsStore, MAX_SAVED_OPTIONS_OFFSET } from './saved-options-store.ts';
 
-export const PILOT_ROUTE = '/account/integrations/robinhood';
-export const PILOT_TERMS_VERSION = 'snaptrade-2025-01-08-robinhood-v1';
+export const PILOT_ROUTE = SNAPTRADE_PILOTS.robinhood.route;
+export const PILOT_TERMS_VERSION = SNAPTRADE_PILOTS.robinhood.termsVersion;
+const PILOT_SLUGS = new Set<string>(Object.values(SNAPTRADE_PILOTS).map(config => config.slug));
 const MAX_DAYS = 31;
 const MAX_SAMPLE = 15;
 const DAY_MS = 86_400_000;
@@ -43,39 +47,48 @@ interface PilotDependencies {
     now?: () => Date;
 }
 
-async function connections(provider: SnapTradePilotClient) {
+async function connections(provider: SnapTradePilotClient, broker: SnapTradePilotBroker) {
     const raw = await provider.listConnections();
     if (!Array.isArray(raw)) throw new OptionsImportError('SnapTrade returned an invalid connection list.', 502);
     const active = new Set<string>();
     const disabled = new Set<string>();
+    const seen = new Set<string>();
     let otherAccess = false;
     let otherBroker = false;
     for (const value of raw) {
         const entry = record(value);
-        if (record(entry?.brokerage)?.slug !== 'ROBINHOOD') { otherBroker = true; continue; }
-        if (entry?.type !== 'read') { otherAccess = true; continue; }
-        const id = uuid(entry.id);
-        if (!id || typeof entry.disabled !== 'boolean' || active.has(id) || disabled.has(id)) {
-            throw new OptionsImportError('SnapTrade returned an invalid Robinhood connection.', 502);
+        const slug = record(entry?.brokerage)?.slug;
+        if (typeof slug !== 'string' || !PILOT_SLUGS.has(slug)) { otherBroker = true; continue; }
+        const isTarget = slug === SNAPTRADE_PILOTS[broker].slug;
+        if (entry?.type !== 'read') {
+            if (isTarget) otherAccess = true;
+            else otherBroker = true;
+            continue;
         }
-        (entry.disabled ? disabled : active).add(id);
+        const id = uuid(entry.id);
+        if (!id || typeof entry.disabled !== 'boolean' || seen.has(id)) {
+            throw new OptionsImportError('SnapTrade returned an invalid connection.', 502);
+        }
+        seen.add(id);
+        if (isTarget) (entry.disabled ? disabled : active).add(id);
     }
     return { active, disabled, otherAccess, otherBroker };
 }
 
-async function accounts(provider: SnapTradePilotClient, active: ReadonlySet<string>) {
+async function accounts(provider: SnapTradePilotClient, active: ReadonlySet<string>, broker: SnapTradePilotBroker) {
     if (!active.size) return [];
     const raw = record(await provider.listAccounts())?.results;
     if (!Array.isArray(raw)) throw new OptionsImportError('SnapTrade returned an invalid account list.', 502);
     const eligible = [];
     const seen = new Set<string>();
+    const name = OPTIONS_BROKERS[broker].name;
     for (const value of raw) {
         const entry = record(value);
         const connectionId = uuid(entry?.connection_id);
         if (entry?.kind !== 'investment' || entry.is_paper !== false || entry.status === 'unavailable' ||
             !connectionId || !active.has(connectionId)) continue;
         const id = uuid(entry.id);
-        if (!id || seen.has(id)) throw new OptionsImportError('SnapTrade returned an invalid Robinhood account.', 502);
+        if (!id || seen.has(id)) throw new OptionsImportError('SnapTrade returned an invalid investment account.', 502);
         seen.add(id);
         // Never return a full account number, provider account name, or balances.
         const digits = typeof entry.masked_account_number === 'string' ? /^\*{2,}(\d{4})$/.exec(entry.masked_account_number)?.[1] : null;
@@ -83,7 +96,7 @@ async function accounts(provider: SnapTradePilotClient, active: ReadonlySet<stri
         eligible.push({
             id,
             connectionId,
-            label: digits ? `Robinhood • ${digits}` : `Robinhood investment account ${eligible.length + 1}`,
+            label: digits ? `${name} • ${digits}` : `${name} investment account ${eligible.length + 1}`,
             syncedThrough: status?.initial_sync_completed === true && isUtcDate(status.last_successful_sync) ? status.last_successful_sync : null,
             firstTransactionDate: isUtcDate(status?.first_transaction_date) ? status.first_transaction_date : null,
         });
@@ -95,39 +108,42 @@ function keysAre(body: Json, ...keys: string[]): boolean {
     return Object.keys(body).length === keys.length && keys.every(key => Object.hasOwn(body, key));
 }
 
-const connectStatus = () => ({ phase: 'connect', termsVersion: PILOT_TERMS_VERSION, accounts: [] });
+const connectStatus = (broker: SnapTradePilotBroker) => ({ phase: 'connect', termsVersion: SNAPTRADE_PILOTS[broker].termsVersion, accounts: [] });
 
 async function perform(
     deps: PilotDependencies,
     body: Json,
     ownerId: string,
     origin: string,
+    broker: SnapTradePilotBroker,
     getProvider: (allowRegistration: boolean) => Promise<SnapTradePilotClient | null>,
     session?: RobinhoodBetaSession,
 ): Promise<unknown> {
-    const base = { termsVersion: PILOT_TERMS_VERSION, accounts: [] };
-    const requireReview = () => new OptionsImportError('Robinhood beta supports one dedicated read-only connection. Contact support to review this account.', 409);
+    const { termsVersion } = SNAPTRADE_PILOTS[broker];
+    const name = OPTIONS_BROKERS[broker].name;
+    const base = { termsVersion, accounts: [] };
+    const requireReview = () => new OptionsImportError(`The ${name} preview supports one read-only connection. Contact support to review this account.`, 409);
     const checkBetaLinks = (links: Awaited<ReturnType<typeof connections>>) => {
         if (session && (links.otherAccess || links.otherBroker || links.active.size + links.disabled.size > 1)) throw requireReview();
     };
 
     if (body.action === 'connect') {
         if (session?.pendingConnectionId) throw new OptionsImportError('Wait for the previous disconnect to finish, then refresh status.', 409);
-        await deps.recordConsent(ownerId, PILOT_TERMS_VERSION);
+        await deps.recordConsent(ownerId, termsVersion);
         const provider = await getProvider(true);
-        if (!provider) throw new OptionsImportError('Could not set up your Robinhood connection.', 503);
-        const links = await connections(provider);
+        if (!provider) throw new OptionsImportError(`Could not set up your ${name} connection.`, 503);
+        const links = await connections(provider, broker);
         checkBetaLinks(links);
         if (links.active.size) return { url: null }; // Existing read-only link: refresh accounts.
         if (links.otherAccess || links.disabled.size > 1) throw requireReview();
-        return { url: await provider.openRobinhoodPortal(new URL(PILOT_ROUTE, origin).href, [...links.disabled][0]) };
+        return { url: await provider.openPortal(broker, origin, [...links.disabled][0]) };
     }
 
     if (body.action === 'status' && keysAre(body, 'action')) {
-        if (!await deps.hasConsent(ownerId, PILOT_TERMS_VERSION)) return connectStatus();
+        if (!await deps.hasConsent(ownerId, termsVersion)) return connectStatus(broker);
         const provider = await getProvider(false);
         if (!provider) return { ...base, phase: 'connect' };
-        const links = await connections(provider);
+        const links = await connections(provider, broker);
         checkBetaLinks(links);
         if (session?.pendingConnectionId) {
             if (links.active.has(session.pendingConnectionId) || links.disabled.has(session.pendingConnectionId)) {
@@ -140,14 +156,14 @@ async function perform(
         };
         return {
             ...base, phase: 'connected', ...(session && { canDisconnect: true }),
-            accounts: (await accounts(provider, links.active)).map(({ connectionId: _connectionId, ...account }) => account),
+            accounts: (await accounts(provider, links.active, broker)).map(({ connectionId: _connectionId, ...account }) => account),
         };
     }
 
     if (body.action === 'disconnect' && keysAre(body, 'action', 'confirmed') && body.confirmed === true && session) {
         const provider = await getProvider(false);
-        if (!provider?.removeConnection) throw new OptionsImportError('No Robinhood connection to disconnect.', 409);
-        const links = await connections(provider);
+        if (!provider?.removeConnection) throw new OptionsImportError(`No ${name} connection to disconnect.`, 409);
+        const links = await connections(provider, broker);
         checkBetaLinks(links);
         const connectionId = [...links.active, ...links.disabled][0];
         if (!connectionId || (session.pendingConnectionId && session.pendingConnectionId !== connectionId)) {
@@ -173,23 +189,23 @@ async function perform(
         const today = (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
         if (!id || !isUtcDate(startDate) || !isUtcDate(endDate) || startDate > endDate || endDate > today ||
             Date.parse(endDate) - Date.parse(startDate) >= MAX_DAYS * DAY_MS) {
-            throw new RequestError('Choose a Robinhood account and a valid date range of up to 31 UTC days.');
+            throw new RequestError(`Choose a ${name} account and a valid date range of up to 31 UTC days.`);
         }
-        if (session?.pendingConnectionId) throw new OptionsImportError('Robinhood imports are stopped while disconnecting.', 409);
-        if (!await deps.hasConsent(ownerId, PILOT_TERMS_VERSION)) throw new OptionsImportError('Accept the SnapTrade terms before importing.', 403);
-        const disconnected = () => new OptionsImportError('Choose an account from your active read-only Robinhood connection.', 409);
+        if (session?.pendingConnectionId) throw new OptionsImportError(`${name} imports are stopped while disconnecting.`, 409);
+        if (!await deps.hasConsent(ownerId, termsVersion)) throw new OptionsImportError('Accept the SnapTrade terms before importing.', 403);
+        const disconnected = () => new OptionsImportError(`Choose an account from your active read-only ${name} connection.`, 409);
         const provider = await getProvider(false);
         if (!provider) throw disconnected();
-        const links = await connections(provider);
+        const links = await connections(provider, broker);
         checkBetaLinks(links);
-        const account = (await accounts(provider, links.active)).find(candidate => candidate.id === id);
+        const account = (await accounts(provider, links.active, broker)).find(candidate => candidate.id === id);
         if (!account) throw disconnected();
         if (!account.syncedThrough || endDate > account.syncedThrough) {
             throw new OptionsImportError('SnapTrade has not synced through the end of this range. Refresh account status or choose earlier dates.', 409);
         }
         await session?.bindImportConnection(account.connectionId);
 
-        const scope = { userId: ownerId, provider: 'snaptrade', providerAccountId: account.id, broker: 'robinhood' } as const;
+        const scope = { userId: ownerId, provider: 'snaptrade', providerAccountId: account.id, broker } as const;
         // Preview exactly the redacted rows sent to the staging store.
         const sample: unknown[] = [];
         const result = await importSnapTradeOptionWindow(scope, { startDate, endDate }, provider.readTransactions, async (scope, events) => {
@@ -209,7 +225,7 @@ export function createRobinhoodPilotHandler(deps: PilotDependencies): (req: Requ
         const json = (body: unknown, status = 200) => Response.json(body, { status, headers });
         if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
         if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
-        const unavailable = () => json({ error: 'The Robinhood pilot is not available on this account or site.' }, 404);
+        const unavailable = () => json({ error: 'This broker preview is not available on this account or site.' }, 404);
         const pilot = deps.pilot;
         const beta = deps.beta;
         const origin = req.headers.get('Origin');
@@ -218,47 +234,57 @@ export function createRobinhoodPilotHandler(deps: PilotDependencies): (req: Requ
         try {
             const jwt = /^Bearer ([^\s]+)$/i.exec(req.headers.get('Authorization') ?? '')?.[1];
             const ownerId = jwt && jwt.length <= 8_192 ? await deps.authenticate(jwt) : null;
-            if (!ownerId) return json({ error: 'Sign in again to use the Robinhood pilot.' }, 401);
+            if (!ownerId) return json({ error: 'Sign in again to use the broker preview.' }, 401);
             const betaOrigin = beta?.origin === origin;
             const legacyAllowed = pilot?.ownerId === ownerId && (pilot.origin === origin || (betaOrigin && beta.openEnrollment));
-            if (!legacyAllowed && (!betaOrigin || !beta.supportsOwner(ownerId))) return unavailable();
-            if (!BROKER_PLANS.has(await deps.effectivePlan(ownerId) ?? '')) return json({ error: 'Your NVZN plan doesn’t include broker connections.' }, 403);
+            const betaAllows = (broker: SnapTradePilotBroker) => betaOrigin && beta.supportsOwner(ownerId, broker);
+            if (!legacyAllowed && !betaAllows('robinhood') && !betaAllows('webull')) return unavailable();
             const body = record(await readJson(req, 2_048));
             if (!body) throw new RequestError('Invalid pilot request.');
+            const savedHistory = body.action === 'saved-accounts' || body.action === 'saved-activity';
+            const broker = Object.hasOwn(body, 'broker') ? body.broker : 'robinhood';
+            if (!isSnapTradePilotBroker(broker) || (savedHistory && Object.hasOwn(body, 'broker'))) throw new RequestError('Invalid pilot request.');
+            delete body.broker;
+            const useLegacy = broker === 'robinhood' && legacyAllowed;
+            if (!savedHistory && !useLegacy && !betaAllows(broker)) return unavailable();
+            if (!BROKER_PLANS.has(await deps.effectivePlan(ownerId) ?? '')) return json({ error: 'Your NVZN plan doesn’t include broker connections.' }, 403);
             const connect = body.action === 'connect';
             if (connect) {
                 if (!keysAre(body, 'action', 'agreeToTerms', 'termsVersion')) throw new RequestError('Invalid pilot request.');
-                if (body.agreeToTerms !== true || body.termsVersion !== PILOT_TERMS_VERSION) {
+                if (body.agreeToTerms !== true || body.termsVersion !== SNAPTRADE_PILOTS[broker].termsVersion) {
                     throw new RequestError('Review and accept the current SnapTrade terms before connecting.');
                 }
             }
-            if (body.action === 'saved-accounts' || body.action === 'saved-activity') {
+            if (savedHistory) {
                 const history = deps.history;
-                if (!history || (!legacyAllowed && await history.betaMembership(ownerId) !== 'active')) {
-                    return unavailable();
-                }
+                if (!history) return unavailable();
+                const managed = betaOrigin && (!legacyAllowed || betaAllows('webull')) && await history.betaMembership(ownerId) === 'active';
+                const brokers: SnapTradePilotBroker[] = [];
+                if (legacyAllowed || (managed && betaAllows('robinhood'))) brokers.push('robinhood');
+                if (managed && betaAllows('webull')) brokers.push('webull');
+                if (!brokers.length) return unavailable();
                 // History only reads locally saved rows: no provider access or import lease.
-                if (body.action === 'saved-accounts' && keysAre(body, 'action')) return json(await history.listAccounts(ownerId));
+                if (body.action === 'saved-accounts' && keysAre(body, 'action')) return json(await history.listAccounts(ownerId, brokers));
                 const { offset, date } = body;
                 const accountId = uuid(body.accountId);
                 if (body.action !== 'saved-activity' || !keysAre(body, 'action', 'accountId', 'offset', 'date') ||
                     !accountId || typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0 ||
                     offset > MAX_SAVED_OPTIONS_OFFSET || (date !== null && !isUtcDate(date))) throw new RequestError('Invalid options history request.');
-                return json(await history.listActivity(ownerId, { accountId, offset, date }));
+                return json(await history.listActivity(ownerId, { accountId, offset, date }, brokers));
             }
-            if (legacyAllowed) return json(await perform(deps, body, ownerId, origin, () => Promise.resolve(pilot.provider)));
+            if (useLegacy) return json(await perform(deps, body, ownerId, origin, broker, () => Promise.resolve(pilot.provider)));
             if (!beta) return unavailable();
             if (beta.openEnrollment && body.action === 'status' && keysAre(body, 'action') && deps.history) {
                 const membership = await deps.history.betaMembership(ownerId);
-                if (membership === 'new') return json(connectStatus());
+                if (membership === 'new') return json(connectStatus(broker));
                 if (membership === 'paused') return unavailable();
             }
             // Enrollment requires a valid affirmative Connect; reading status/history never creates a member.
-            const result = await beta.withSession(ownerId, session => perform(deps, body, ownerId, origin, session.provider, session), connect);
+            const result = await beta.withSession(ownerId, broker, session => perform(deps, body, ownerId, origin, broker, session.provider, session), connect);
             return result === null ? unavailable() : json(result);
         } catch (error) {
             if (error instanceof RequestError || error instanceof OptionsImportError) return json({ error: error.message }, error.status);
-            return json({ error: 'The Robinhood pilot is temporarily unavailable. Try again.' }, 503);
+            return json({ error: 'The broker preview is temporarily unavailable. Try again.' }, 503);
         }
     };
 }

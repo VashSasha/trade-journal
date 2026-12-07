@@ -12,6 +12,18 @@ export const OPTIONS_BROKERS = {
 
 export type OptionsBrokerId = keyof typeof OPTIONS_BROKERS;
 
+// SnapTrade's US Webull slug is WEBULL, not WEBULL-CANADA. Only these pilots can request a portal.
+export const SNAPTRADE_PILOTS = {
+    robinhood: { slug: 'ROBINHOOD', route: '/account/integrations/robinhood', termsVersion: 'snaptrade-2025-01-08-robinhood-v1' },
+    webull: { slug: 'WEBULL', route: '/account/integrations/webull', termsVersion: 'snaptrade-2025-01-08-webull-v1' },
+} as const satisfies Partial<Record<OptionsBrokerId, { slug: string; route: string; termsVersion: string }>>;
+
+export type SnapTradePilotBroker = keyof typeof SNAPTRADE_PILOTS;
+
+export function isSnapTradePilotBroker(value: unknown): value is SnapTradePilotBroker {
+    return typeof value === 'string' && Object.hasOwn(SNAPTRADE_PILOTS, value);
+}
+
 export function isOptionsBrokerId(value: unknown): value is OptionsBrokerId {
     return typeof value === 'string' && Object.hasOwn(OPTIONS_BROKERS, value);
 }

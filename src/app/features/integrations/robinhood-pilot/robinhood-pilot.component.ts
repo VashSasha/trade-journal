@@ -19,6 +19,7 @@ export class RobinhoodPilotComponent implements OnInit {
     private readonly router = inject(Router);
 
     readonly workspaceUrl = '/account/integrations';
+    readonly brokerName = this.api.brokerName;
     readonly status = signal<PilotStatus | null>(null);
     readonly busy = signal<'status' | 'connect' | 'import' | 'disconnect' | null>(null);
     readonly error = signal<string | null>(null);
@@ -106,7 +107,7 @@ export class RobinhoodPilotComponent implements OnInit {
         try { await callback(); }
         catch (err) {
             if (action === 'status') { this.status.set(null); this.select(''); this.agreed.set(false); }
-            this.error.set(err instanceof Error ? err.message : 'The Robinhood pilot is unavailable.');
+            this.error.set(err instanceof Error ? err.message : `The ${this.brokerName} preview is unavailable.`);
         }
         finally { this.busy.set(null); }
     }

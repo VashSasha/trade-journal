@@ -1,4 +1,5 @@
 import { Injectable, inject } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { SupabaseService } from '../../../core/services/supabase.service';
 import { OptionsActivityService } from '../../options-activity/options-activity.service';
 
@@ -37,6 +38,8 @@ export interface PilotImport {
 export class RobinhoodPilotService {
     private readonly supabase = inject(SupabaseService).client;
     private readonly history = inject(OptionsActivityService);
+    readonly broker = inject(ActivatedRoute).snapshot.data['optionsBroker'] === 'webull' ? 'webull' : 'robinhood';
+    readonly brokerName = this.broker === 'webull' ? 'Webull US' : 'Robinhood';
 
     status() { return this.invoke<PilotStatus>({ action: 'status' }); }
 
@@ -47,7 +50,7 @@ export class RobinhoodPilotService {
         const next = new URL(url);
         if (next.origin !== 'https://app.snaptrade.com' || next.pathname !== '/snapTrade/redeemToken' ||
             next.username || next.password || next.hash || !next.searchParams.get('token')) {
-            throw new Error('Could not open the Robinhood connection page.');
+            throw new Error(`Could not open the ${this.brokerName} connection page.`);
         }
         return next.href;
     }
@@ -61,16 +64,17 @@ export class RobinhoodPilotService {
     disconnect() { return this.invoke<PilotStatus>({ action: 'disconnect', confirmed: true }); }
 
     private async invoke<T>(body: Record<string, string | boolean>, timeout = 25_000): Promise<T> {
-        const { data, error } = await this.supabase.functions.invoke<T>('robinhood-pilot', { body, timeout });
+        const request = this.broker === 'robinhood' ? body : { ...body, broker: this.broker };
+        const { data, error } = await this.supabase.functions.invoke<T>('robinhood-pilot', { body: request, timeout });
         if (error) {
             const response = (error as { context?: Response }).context;
             const payload = await response?.json?.().catch(() => null);
             if (typeof payload?.error === 'string') throw new Error(payload.error);
-            if (response?.status === 404) throw new Error('The Robinhood pilot is not available on this account or site.');
-            if (response?.status === 401) throw new Error('Sign in again to use the Robinhood pilot.');
-            throw new Error('Could not reach the Robinhood pilot. Try again.');
+            if (response?.status === 404) throw new Error(`The ${this.brokerName} preview is not available on this account or site.`);
+            if (response?.status === 401) throw new Error(`Sign in again to use the ${this.brokerName} preview.`);
+            throw new Error(`Could not reach the ${this.brokerName} preview. Try again.`);
         }
-        if (!data) throw new Error('The Robinhood pilot returned no data. Try again.');
+        if (!data) throw new Error(`The ${this.brokerName} preview returned no data. Try again.`);
         return data;
     }
 }

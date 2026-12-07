@@ -1,8 +1,15 @@
-import { afterNextRender, Component, computed, inject, Injector, signal, OnInit, HostListener, ElementRef, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, inject, Injector, signal, OnInit, HostListener, ElementRef, viewChild, viewChildren } from '@angular/core';
 import { CurrencyPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { AccountService } from '../../../../core/services/account.service';
 import { OptionsActivityService } from '../../../options-activity/options-activity.service';
+
+const ACCOUNT_ASSET_TABS = [
+    { id: 'futures', label: 'Futures' },
+    { id: 'options', label: 'Options' },
+    { id: 'equities', label: 'Equities' },
+] as const;
+type AccountAssetTab = typeof ACCOUNT_ASSET_TABS[number]['id'];
 
 @Component({
     selector: 'app-account-selector',
@@ -18,15 +25,21 @@ export class AccountSelectorComponent implements OnInit {
     private readonly injector = inject(Injector);
     private readonly trigger = viewChild<ElementRef<HTMLButtonElement>>('trigger');
     private readonly closeButton = viewChild<ElementRef<HTMLButtonElement>>('closeButton');
+    private readonly assetTabButtons = viewChildren<ElementRef<HTMLButtonElement>>('assetTab');
 
     dropdownOpen = signal(false);
+    readonly assetTabs = ACCOUNT_ASSET_TABS;
+    readonly activeAsset = signal<AccountAssetTab>('futures');
     readonly search = signal('');
     readonly historyExpanded = signal(false);
+    readonly optionsAccounts = this.options.accounts;
+    readonly optionsLoading = signal(false);
+    readonly optionsLoadFailed = signal(false);
     readonly matchingActive = computed(() => this.matchAccounts(this.accountService.accounts()));
     readonly matchingHistory = computed(() => this.matchAccounts(this.accountService.historicalAccounts()));
     readonly matchingOptions = computed(() => {
         const query = this.search().trim().toLowerCase();
-        return (this.options.accounts() ?? []).filter(account => `${account.label} options`.toLowerCase().includes(query));
+        return (this.optionsAccounts() ?? []).filter(account => account.label.toLowerCase().includes(query));
     });
     readonly showHistory = computed(() => !!this.search().trim() || this.historyExpanded());
     readonly selectedHistoryCount = computed(() => {
@@ -53,10 +66,45 @@ export class AccountSelectorComponent implements OnInit {
     toggleDropdown(): void {
         if (this.dropdownOpen()) { this.closeDropdown(); return; }
         this.dropdownOpen.set(true);
-        if (this.options.discoverInPicker()) void this.options.loadAccounts().catch(() => undefined);
+        if (this.activeAsset() === 'options') void this.loadOptionsAccounts();
         afterNextRender(() => {
             if (this.dropdownOpen()) this.closeButton()?.nativeElement.focus();
         }, { injector: this.injector });
+    }
+
+    selectAsset(asset: AccountAssetTab): void {
+        if (asset === this.activeAsset()) return;
+        this.activeAsset.set(asset);
+        this.search.set('');
+        if (asset === 'options') void this.loadOptionsAccounts();
+    }
+
+    onAssetTabKeydown(event: KeyboardEvent, index: number): void {
+        const last = this.assetTabs.length - 1;
+        let next: number;
+        switch (event.key) {
+            case 'ArrowLeft': next = index === 0 ? last : index - 1; break;
+            case 'ArrowRight': next = index === last ? 0 : index + 1; break;
+            case 'Home': next = 0; break;
+            case 'End': next = last; break;
+            default: return;
+        }
+        event.preventDefault();
+        this.selectAsset(this.assetTabs[next].id);
+        this.assetTabButtons()[next]?.nativeElement.focus();
+    }
+
+    async loadOptionsAccounts(): Promise<void> {
+        if (!this.options.discoverInPicker() || this.optionsLoading()) return;
+        this.optionsLoading.set(true);
+        this.optionsLoadFailed.set(false);
+        try {
+            await this.options.loadAccounts();
+        } catch {
+            this.optionsLoadFailed.set(true);
+        } finally {
+            this.optionsLoading.set(false);
+        }
     }
 
     closeDropdown(restoreFocus = true): void {

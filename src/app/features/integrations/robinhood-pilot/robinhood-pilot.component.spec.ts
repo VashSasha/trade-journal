@@ -8,6 +8,7 @@ import { RobinhoodPilotComponent } from './robinhood-pilot.component';
 import type { PilotStatus } from './robinhood-pilot.service';
 
 const path = '/account/integrations/robinhood';
+const webullPath = '/account/integrations/webull';
 const connected: PilotStatus = {
     phase: 'connected', termsVersion: 'test-terms', accounts: [
         { id: 'options-account', label: 'Robinhood • 1234', firstTransactionDate: '2026-11-15', syncedThrough: '2026-11-30' },
@@ -25,7 +26,10 @@ async function setup(status: PilotStatus, url = path, importResult?: Promise<Ret
         return await importResult ?? noError({ scannedCount: 0, optionEventCount: 0, insertedCount: 0, sample: [] });
     });
     TestBed.configureTestingModule({ providers: [
-        provideRouter([{ path: 'account/integrations/robinhood', component: RobinhoodPilotComponent }]),
+        provideRouter([
+            { path: 'account/integrations/robinhood', component: RobinhoodPilotComponent },
+            { path: 'account/integrations/webull', component: RobinhoodPilotComponent, data: { optionsBroker: 'webull' } },
+        ]),
         { provide: SupabaseService, useValue: { client: { functions: { invoke } } } },
         { provide: OptionsActivityService, useValue: { invalidateAccounts } },
     ] });
@@ -37,7 +41,21 @@ async function setup(status: PilotStatus, url = path, importResult?: Promise<Ret
 
 afterEach(() => TestBed.resetTestingModule());
 
-describe('Robinhood pilot settings', () => {
+describe('Options broker preview settings', () => {
+    it('shows Webull US on the unlisted route and confirms its own consent', async () => {
+        const { harness, invoke, root } = await setup({ phase: 'connect', termsVersion: 'webull-terms', accounts: [] }, webullPath);
+        expect(root.querySelector('h2')?.textContent).toContain('Webull US');
+        expect(root.textContent).toContain('my Webull US options history');
+        expect(invoke).toHaveBeenCalledExactlyOnceWith('robinhood-pilot', { body: { action: 'status', broker: 'webull' }, timeout: 25_000 });
+        root.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+        harness.detectChanges();
+        button(root, 'Agree and Continue').click();
+        await harness.fixture.whenStable();
+        expect(invoke).toHaveBeenLastCalledWith('robinhood-pilot', {
+            body: { action: 'connect', broker: 'webull', agreeToTerms: true, termsVersion: 'webull-terms' }, timeout: 25_000,
+        });
+    });
+
     it('does not trust a portal callback and requires explicit consent before requesting the portal', async () => {
         const { harness, invoke, root } = await setup({ ...connected, phase: 'connect', accounts: [] }, `${path}?status=SUCCESS&connection_id=forged`);
         const agree = root.querySelector<HTMLInputElement>('input[type=checkbox]')!;

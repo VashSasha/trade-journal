@@ -7,7 +7,7 @@ import { OptionsActivityService, type SavedOptionsAccount } from '../../../optio
 import { AccountSelectorComponent } from './account-selector.component';
 
 describe('header account selector', () => {
-    function setup(saved: SavedOptionsAccount[] | null = null) {
+    function setup(saved: SavedOptionsAccount[] | null = null, optionsAvailable = saved !== null) {
         const ids = signal([1, 2]);
         const balance = signal<number | null>(1200);
         const busy = signal(false);
@@ -21,7 +21,7 @@ describe('header account selector', () => {
             selectAll: vi.fn(() => ids.set([1, 2])), deselectAll: vi.fn(() => ids.set([])),
             toggle: vi.fn((id: number) => ids.update(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])),
         };
-        const options = { accounts: signal(saved), discoverInPicker: () => !!saved, loadAccounts: vi.fn(async () => undefined) };
+        const options = { accounts: signal(saved), discoverInPicker: () => optionsAvailable, loadAccounts: vi.fn<() => Promise<void>>(async () => undefined) };
         TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: AccountService, useValue: account },
             { provide: OptionsActivityService, useValue: options }] });
         const fixture = TestBed.createComponent(AccountSelectorComponent);
@@ -29,7 +29,9 @@ describe('header account selector', () => {
         const root = fixture.nativeElement as HTMLElement;
         const trigger = root.querySelector<HTMLButtonElement>('.acct-widget__trigger')!;
         const open = async () => { trigger.click(); fixture.detectChanges(); await fixture.whenStable(); };
-        return { fixture, root, trigger, account, ids, balance, busy, open, options };
+        const tab = (name: string) => root.querySelector<HTMLButtonElement>(`#account-tab-${name}`)!;
+        const selectTab = (name: string) => { tab(name).click(); fixture.detectChanges(); };
+        return { fixture, root, trigger, account, ids, balance, busy, open, options, tab, selectTab };
     }
     afterEach(() => TestBed.resetTestingModule());
 
@@ -74,15 +76,70 @@ describe('header account selector', () => {
         expect(ids()).toEqual([]);
     });
 
-    it('labels futures accounts and links options history without including it in the balance selection', async () => {
-        const { root, open, ids, options } = setup([{ id: 'saved-account', label: 'Robinhood investment account 1' }]);
+    it('loads options only from its own tab and keeps its history separate from futures balances', async () => {
+        const { root, open, ids, options, tab, selectTab } = setup([{ id: 'saved-account', label: 'Robinhood investment account 1' }]);
         await open();
-        expect(options.loadAccounts).toHaveBeenCalledOnce();
-        expect(root.textContent).toContain('Futures');
-        expect(root.querySelector('a.acct-dropdown__import-link')?.getAttribute('href')).toBe('/journal/trades?asset=options&optionsAccount=saved-account');
+        expect(tab('futures').getAttribute('aria-selected')).toBe('true');
+        expect(options.loadAccounts).not.toHaveBeenCalled();
+        expect(root.querySelector('a.acct-dropdown__import-link')).toBeNull();
         expect(root.querySelectorAll('input[type=checkbox]')).toHaveLength(1);
+        selectTab('options');
+        expect(tab('options').getAttribute('aria-selected')).toBe('true');
+        expect(options.loadAccounts).toHaveBeenCalledOnce();
+        expect(root.querySelector('a.acct-dropdown__import-link')?.getAttribute('href')).toBe('/journal/trades?asset=options&optionsAccount=saved-account');
+        expect(root.querySelectorAll('input[type=checkbox]')).toHaveLength(0);
         expect(ids()).toEqual([1, 2]);
         expect(root.textContent).toContain('$1,200.00');
+        selectTab('futures');
+        expect(root.querySelector('input[type=checkbox]:checked')).not.toBeNull();
+    });
+
+    it('shows an honest equities empty state without querying or displaying Robinhood options', async () => {
+        const { root, open, options, selectTab } = setup([{ id: 'saved-account', label: 'Robinhood investment account 1' }]);
+        await open();
+        selectTab('equities');
+        expect(root.querySelector('#account-panel-equities')?.hasAttribute('hidden')).toBe(false);
+        expect(root.querySelector('#account-panel-equities')?.textContent).toContain('Stock and ETF imports aren’t available yet.');
+        expect(root.querySelector('a.acct-dropdown__import-link')).toBeNull();
+        expect(options.loadAccounts).not.toHaveBeenCalled();
+    });
+
+    it('supports arrow keys, Home and End in the asset tabs', async () => {
+        const { fixture, open, tab, options } = setup();
+        await open();
+        tab('futures').focus();
+        const press = (key: string) => {
+            document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+            fixture.detectChanges();
+        };
+        press('ArrowRight');
+        expect(document.activeElement).toBe(tab('options'));
+        expect(tab('options').getAttribute('tabindex')).toBe('0');
+        expect(options.loadAccounts).not.toHaveBeenCalled();
+        press('End');
+        expect(document.activeElement).toBe(tab('equities'));
+        press('Home');
+        expect(document.activeElement).toBe(tab('futures'));
+        press('ArrowLeft');
+        expect(document.activeElement).toBe(tab('equities'));
+    });
+
+    it('can retry an options lookup without changing the futures selection', async () => {
+        const { fixture, root, open, options, ids, selectTab } = setup(null, true);
+        options.loadAccounts.mockRejectedValueOnce(new Error('Unavailable')).mockImplementationOnce(async () => options.accounts.set([]));
+        await open();
+        selectTab('options');
+        expect(root.querySelector('[role="status"]')?.textContent).toContain('Loading options accounts');
+        await vi.waitFor(() => {
+            fixture.detectChanges();
+            expect(root.querySelector('[role="alert"]')?.textContent).toContain('Couldn’t load saved options accounts');
+        });
+        root.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+        await vi.waitFor(() => {
+            fixture.detectChanges();
+            expect(root.textContent).toContain('No imported options accounts yet');
+        });
+        expect(ids()).toEqual([1, 2]);
     });
 
     it('collapses historical accounts without changing selections or totals', async () => {

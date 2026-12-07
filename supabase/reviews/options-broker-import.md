@@ -1,6 +1,6 @@
 # Options broker import foundation
 
-This foundation adds a server-only ledger for equity options, without changing the existing journal or P&L. It stages recorded transactions, not orders or completed trades. The first adapter targets the [SnapTrade transactions API](https://docs.snaptrade.com/reference/Account%20Information/AccountInformation_getAccountTransactions). Robinhood has a private, default-off beta and a separate legacy single-owner pilot. Data coverage still needs statement reconciliation.
+This foundation adds a server-only ledger for equity options, without changing the existing journal or P&L. It stages recorded transactions, not orders or completed trades. Robinhood and Webull US use the [SnapTrade transactions API](https://docs.snaptrade.com/reference/Account%20Information/AccountInformation_getAccountTransactions) in an unlisted, default-off preview. Robinhood also has a separate legacy single-owner pilot. Data coverage still needs statement reconciliation.
 
 | Broker targets | Commercial API production access |
 | --- | --- |
@@ -47,9 +47,18 @@ Setting `SNAPTRADE_BETA_OPEN_ENROLLMENT=false` stops new self-enrollment; existi
 
 Disconnect stops new imports immediately after NVZN saves the request, then asks SnapTrade to unlink the connection. Test while connected and when a link has expired. A queued response is **not** confirmation; use **Refresh status** until SnapTrade's connection list no longer includes the link. Retry a failed request with **Retry disconnect**. Confirm the saved rows remain. If the broker connection is later created with a different ID, imports stay blocked until support verifies that they won't duplicate existing history.
 
-After an import, open the preview account picker and choose the Robinhood row under **Imported options**, or choose **Options** in Journal or Analytics. These views read the existing saved ledger in pages and work after broker disconnect; they don't call SnapTrade, change the futures balance selection, or treat cash amounts as realized P&L. The daily view shows transactions for the selected UTC date. The history view uses the same beta gate and requires no additional migration.
+After an import, open the header account picker and choose the broker account under **Options**, or choose **Options** in Journal or Analytics. These views read the existing saved ledger in pages and work after broker disconnect; they don't call SnapTrade, change the futures balance selection, or treat cash amounts as realized P&L. The daily view shows transactions for the selected UTC date. The history view uses the same beta gate.
 
 Explicit deletion of an NVZN account queues deletion of its app-managed SnapTrade identity, including when the beta is paused. If SnapTrade doesn't confirm the request or the configured client ID no longer matches, the NVZN account is retained so deletion can be retried. Verify eventual removal in SnapTrade for a disposable test member. For administrative Auth deletions that bypass the app, request provider erasure first. The legacy single-owner pilot still needs provider-side cleanup by the operator. Do not drop the beta table or roll back the deletion function while beta identities remain registered.
+
+## Enable Webull US on the preview
+
+1. Check that Webull US is available to your existing commercial SnapTrade client ID. NVZN uses the `WEBULL` identifier and requests read-only access. SnapTrade lists [Webull US and its hosted sign-in flow](https://snaptrade.com/brokerage-integrations/webull-api) separately from Webull Canada. Users enter any requested credentials or PIN in the hosted flow, never in NVZN.
+2. With the beta prerequisites above in place, apply only the new [broker links migration](../migrations/20261207061955_snaptrade_beta_broker_links.sql). Redeploy `robinhood-pilot` with JWT verification enabled and deploy the updated web app to the approved preview. Existing `delete-account` behavior covers both brokers under the same managed SnapTrade identity.
+3. Set the Edge secret `SNAPTRADE_WEBULL_ENABLED=true`. Open `/account/integrations/webull` on the exact `SNAPTRADE_BETA_ORIGIN`. Use the same paid-plan gate and enrollment rules as Robinhood. The link stays unlisted. Production access remains off.
+4. Import a short window and compare it against a Webull options statement. Repeat the same window and expect zero new rows. If Robinhood is also connected, verify that both show in **Options** and that disconnecting Webull leaves Robinhood and both sets of saved rows intact. Stock and ETF imports are not part of this preview.
+
+Set `SNAPTRADE_WEBULL_ENABLED=false` to pause Webull access, including its saved activity in the preview. This doesn't unlink Webull or delete saved data, and Robinhood remains available.
 
 ## Statement check and rollout gate
 

@@ -32,7 +32,7 @@
             <div class="acct-dropdown__header">
                 <div>
                     <h2 id="account-selection-title">Trading accounts</h2>
-                    <p>{{ accountService.selectedIds().length }} selected for balances and P&amp;L</p>
+                    <p>{{ accountService.selectedIds().length }} futures accounts selected</p>
                 </div>
                 <button #closeButton type="button" class="acct-dropdown__close" (click)="closeDropdown()" aria-label="Close account selector">
                     <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -40,92 +40,126 @@
                     </svg>
                 </button>
             </div>
-            <input type="search" class="acct-dropdown__search" aria-label="Search all accounts"
-                placeholder="Search name, broker or asset class" [value]="search()"
-                (input)="search.set($any($event.target).value)" />
-            <div class="acct-dropdown__actions">
-                <button type="button" class="acct-dropdown__action" (click)="accountService.selectAll()">Select all</button>
-                <button type="button" class="acct-dropdown__action" (click)="accountService.deselectAll()">Clear selection</button>
-                <button type="button" class="acct-dropdown__action acct-dropdown__action--refresh" (click)="accountService.refreshBalances()"
-                    [disabled]="accountService.isRefreshing()">{{ accountService.isRefreshing() ? 'Refreshing…' : 'Refresh' }}</button>
-            </div>
-            <div class="acct-dropdown__list">
-                <div class="acct-dropdown__section-label">Active · {{ matchingActive().length }}</div>
-                @for (account of matchingActive(); track account.id) {
-                <label class="acct-dropdown__item">
-                    <div class="acct-dropdown__item-left">
-                        <input type="checkbox" class="acct-dropdown__checkbox"
-                            [checked]="accountService.selectedIds().includes(account.id)"
-                            (change)="accountService.toggle(account.id)"/>
-                        <div>
-                            <div class="acct-dropdown__item-name">{{ account.name }}</div>
-                            <div class="acct-dropdown__item-id">Tradovate <span class="acct-dropdown__asset">Futures</span> ID: {{ account.id }}</div>
-                        </div>
-                    </div>
-                    <div class="acct-dropdown__item-balance">
-                        @if (accountService.accountBalances().has(account.id)) {
-                            {{ accountService.accountBalances().get(account.id) | currency }}
-                        } @else { — }
-                    </div>
-                </label>
-                } @empty {
-                <div class="acct-dropdown__empty">{{ search().trim() ? 'No matching active accounts' : 'No active accounts' }}</div>
+            <div class="acct-dropdown__tabs" role="tablist" aria-label="Account asset class">
+                @for (tab of assetTabs; track tab.id) {
+                    <button #assetTab type="button" class="acct-dropdown__tab" role="tab" [id]="'account-tab-' + tab.id"
+                        [attr.aria-controls]="'account-panel-' + tab.id" [attr.aria-selected]="activeAsset() === tab.id"
+                        [attr.tabindex]="activeAsset() === tab.id ? 0 : -1" (click)="selectAsset(tab.id)"
+                        (keydown)="onAssetTabKeydown($event, $index)">{{ tab.label }}</button>
                 }
-
-                @if (accountService.historicalAccounts().length > 0) {
-                <button type="button" class="acct-dropdown__history-toggle"
-                    [attr.aria-expanded]="showHistory()" aria-controls="historical-accounts"
-                    [disabled]="!!search().trim()" (click)="historyExpanded.set(!historyExpanded())">
-                    <span>Historical · {{ matchingHistory().length }} <span class="acct-dropdown__history-count">({{ selectedHistoryCount() }} selected)</span></span>
-                    <span aria-hidden="true">{{ showHistory() ? '−' : '+' }}</span>
-                </button>
-                <p class="acct-dropdown__history-hint">Collapsed or hidden accounts still count when selected.</p>
-                <div id="historical-accounts" [hidden]="!showHistory()">
-                @if (showHistory()) {
-                @for (account of matchingHistory(); track account.id) {
-                <label class="acct-dropdown__item acct-dropdown__item--inactive">
-                    <div class="acct-dropdown__item-left">
-                        <input type="checkbox" class="acct-dropdown__checkbox"
-                            [checked]="accountService.selectedIds().includes(account.id)"
-                            (change)="accountService.toggle(account.id)"/>
-                        <div>
-                            <div class="acct-dropdown__item-name">
-                                {{ account.name }}
-                                <span class="acct-dropdown__item-badge">Historical</span>
-                            </div>
-                            <div class="acct-dropdown__item-id">Tradovate <span class="acct-dropdown__asset">Futures</span> ID: {{ account.id }}</div>
-                        </div>
+            </div>
+            <div class="acct-dropdown__panel" role="tabpanel" id="account-panel-futures" aria-labelledby="account-tab-futures"
+                [hidden]="activeAsset() !== 'futures'">
+                @if (activeAsset() === 'futures') {
+                    <input type="search" class="acct-dropdown__search" aria-label="Search futures accounts"
+                        placeholder="Search futures accounts" [value]="search()" (input)="search.set($any($event.target).value)" />
+                    <div class="acct-dropdown__actions">
+                        <button type="button" class="acct-dropdown__action" (click)="accountService.selectAll()">Select all</button>
+                        <button type="button" class="acct-dropdown__action" (click)="accountService.deselectAll()">Clear selection</button>
+                        <button type="button" class="acct-dropdown__action acct-dropdown__action--refresh" (click)="accountService.refreshBalances()"
+                            [disabled]="accountService.isRefreshing()">{{ accountService.isRefreshing() ? 'Refreshing…' : 'Refresh' }}</button>
                     </div>
-                    @if (accountService.accountBalances().has(account.id)) {
-                        <div class="acct-dropdown__item-balance">{{ accountService.accountBalances().get(account.id) | currency }}</div>
+                    <div class="acct-dropdown__list">
+                        <div class="acct-dropdown__section-label">Active · {{ matchingActive().length }}</div>
+                        @for (account of matchingActive(); track account.id) {
+                            <label class="acct-dropdown__item">
+                                <div class="acct-dropdown__item-left">
+                                    <input type="checkbox" class="acct-dropdown__checkbox"
+                                        [checked]="accountService.selectedIds().includes(account.id)" (change)="accountService.toggle(account.id)" />
+                                    <div>
+                                        <div class="acct-dropdown__item-name">{{ account.name }}</div>
+                                        <div class="acct-dropdown__item-id">Tradovate <span class="acct-dropdown__asset">Futures</span> ID: {{ account.id }}</div>
+                                    </div>
+                                </div>
+                                <div class="acct-dropdown__item-balance">
+                                    @if (accountService.accountBalances().has(account.id)) {
+                                        {{ accountService.accountBalances().get(account.id) | currency }}
+                                    } @else { — }
+                                </div>
+                            </label>
+                        } @empty {
+                            <div class="acct-dropdown__empty">{{ search().trim() ? 'No matching active accounts' : 'No active accounts' }}</div>
+                        }
+
+                        @if (accountService.historicalAccounts().length > 0) {
+                            <button type="button" class="acct-dropdown__history-toggle"
+                                [attr.aria-expanded]="showHistory()" aria-controls="historical-accounts"
+                                [disabled]="!!search().trim()" (click)="historyExpanded.set(!historyExpanded())">
+                                <span>Historical · {{ matchingHistory().length }} <span class="acct-dropdown__history-count">({{ selectedHistoryCount() }} selected)</span></span>
+                                <span aria-hidden="true">{{ showHistory() ? '−' : '+' }}</span>
+                            </button>
+                            <p class="acct-dropdown__history-hint">Collapsed or hidden accounts still count when selected.</p>
+                            <div id="historical-accounts" [hidden]="!showHistory()">
+                                @if (showHistory()) {
+                                    @for (account of matchingHistory(); track account.id) {
+                                        <label class="acct-dropdown__item acct-dropdown__item--inactive">
+                                            <div class="acct-dropdown__item-left">
+                                                <input type="checkbox" class="acct-dropdown__checkbox"
+                                                    [checked]="accountService.selectedIds().includes(account.id)" (change)="accountService.toggle(account.id)" />
+                                                <div>
+                                                    <div class="acct-dropdown__item-name">
+                                                        {{ account.name }} <span class="acct-dropdown__item-badge">Historical</span>
+                                                    </div>
+                                                    <div class="acct-dropdown__item-id">Tradovate <span class="acct-dropdown__asset">Futures</span> ID: {{ account.id }}</div>
+                                                </div>
+                                            </div>
+                                            @if (accountService.accountBalances().has(account.id)) {
+                                                <div class="acct-dropdown__item-balance">{{ accountService.accountBalances().get(account.id) | currency }}</div>
+                                            } @else {
+                                                <div class="acct-dropdown__item-balance acct-dropdown__item-balance--na">—</div>
+                                            }
+                                        </label>
+                                    } @empty {
+                                        <div class="acct-dropdown__empty">No matching historical accounts</div>
+                                    }
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="acct-dropdown__panel" role="tabpanel" id="account-panel-options" aria-labelledby="account-tab-options"
+                [hidden]="activeAsset() !== 'options'" [attr.tabindex]="optionsAccounts()?.length ? null : 0">
+                @if (activeAsset() === 'options') {
+                    @if (optionsAccounts()?.length) {
+                        <input type="search" class="acct-dropdown__search" aria-label="Search options accounts"
+                            placeholder="Search options accounts" [value]="search()" (input)="search.set($any($event.target).value)" />
+                        <div class="acct-dropdown__list">
+                            @for (account of matchingOptions(); track account.id) {
+                                <a class="acct-dropdown__item acct-dropdown__import-link" routerLink="/journal/trades"
+                                    [queryParams]="{ asset: 'options', optionsAccount: account.id }" (click)="closeDropdown(false)">
+                                    <div>
+                                        <div class="acct-dropdown__item-name">{{ account.label }}</div>
+                                        <div class="acct-dropdown__item-id">Read-only history</div>
+                                    </div>
+                                    <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 6l6 6-6 6"/>
+                                    </svg>
+                                </a>
+                            } @empty {
+                                <div class="acct-dropdown__empty">No matching options accounts</div>
+                            }
+                        </div>
+                    } @else if (optionsLoading()) {
+                        <div class="acct-dropdown__empty" role="status">Loading options accounts…</div>
+                    } @else if (optionsLoadFailed()) {
+                        <div class="acct-dropdown__empty" role="alert">
+                            <span>Couldn’t load saved options accounts.</span>
+                            <button type="button" class="acct-dropdown__action" (click)="loadOptionsAccounts()">Retry</button>
+                        </div>
                     } @else {
-                        <div class="acct-dropdown__item-balance acct-dropdown__item-balance--na">—</div>
-                    }
-                </label>
-                } @empty {
-                    <div class="acct-dropdown__empty">No matching historical accounts</div>
-                }
-                }
-                </div>
-                }
-
-                @if (matchingOptions().length) {
-                    <div class="acct-dropdown__section-label">Imported options · {{ matchingOptions().length }}</div>
-                    @for (account of matchingOptions(); track account.id) {
-                        <a class="acct-dropdown__item acct-dropdown__import-link" routerLink="/journal/trades"
-                            [queryParams]="{ asset: 'options', optionsAccount: account.id }" (click)="closeDropdown(false)">
-                            <div>
-                                <div class="acct-dropdown__item-name">{{ account.label }}</div>
-                                <div class="acct-dropdown__item-id"><span class="acct-dropdown__asset">Options</span> Read-only history</div>
-                            </div>
-                            <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 6l6 6-6 6"/>
-                            </svg>
-                        </a>
+                        <div class="acct-dropdown__empty">
+                            {{ optionsAccounts() ? 'No imported options accounts yet.' : 'No options accounts available in this workspace.' }}
+                        </div>
                     }
                 }
             </div>
 
+            <div class="acct-dropdown__panel" role="tabpanel" id="account-panel-equities" aria-labelledby="account-tab-equities"
+                [hidden]="activeAsset() !== 'equities'" tabindex="0">
+                <div class="acct-dropdown__empty">Stock and ETF imports aren’t available yet.</div>
+            </div>
         </section>
     }
 </div>
