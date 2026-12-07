@@ -22,6 +22,8 @@ import {
 } from './analytics-layout.model';
 import { AnalyticsLayoutService } from './analytics-layout.service';
 import { ANALYTICS_WIDGET_COMPONENTS } from './widgets/analytics-widgets';
+import { AssetClassSwitcherComponent } from '../../shared/components/asset-class-switcher/asset-class-switcher.component';
+import { OptionsActivityComponent } from '../options-activity/options-activity.component';
 
 @Component({
     selector: 'app-analytics-dashboard',
@@ -31,6 +33,8 @@ import { ANALYTICS_WIDGET_COMPONENTS } from './widgets/analytics-widgets';
         AdvancedStatsBarComponent,
         AnalyticsLensComponent,
         WidgetGridComponent,
+        AssetClassSwitcherComponent,
+        OptionsActivityComponent,
     ],
     providers: [AnalyticsDataService, AnalyticsLayoutService],
     templateUrl: './analytics-dashboard.component.html',
@@ -85,6 +89,9 @@ export class AnalyticsDashboardComponent implements AfterViewInit {
             this.gridComponent?.grid
                 ?.enableMove(editing && canArrange)
                 .enableResize(editing && canArrange);
+        });
+        effect(() => {
+            if (this.data.assetClass() !== 'options' && this.gridReady()) this.scheduleContentFit();
         });
 
         this.destroyRef.onDestroy(() => {

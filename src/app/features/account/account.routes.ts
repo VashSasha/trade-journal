@@ -30,9 +30,17 @@ export const ACCOUNT_ROUTES: Routes = [
             },
             {
                 path: 'integrations',
+                pathMatch: 'full',
                 canActivate: [planGuard('broker')],
                 loadComponent: () => import('../integrations/settings-page/settings-page.component')
                     .then(m => m.SettingsPageComponent)
+            },
+            {
+                // Intentionally unlisted. Use the same plan gate as the regular broker page.
+                path: 'integrations/robinhood',
+                canActivate: [planGuard('broker')],
+                loadComponent: () => import('../integrations/robinhood-pilot/robinhood-pilot.component')
+                    .then(m => m.RobinhoodPilotComponent)
             },
             {
                 path: 'alerts',

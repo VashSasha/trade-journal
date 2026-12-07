@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal, DOCUMENT } from '@angular/core';
+import { Component, computed, effect, inject, signal, DOCUMENT } from '@angular/core';
 import { CurrencyPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { TradeService } from '../../../core/services/trade.service';
@@ -6,6 +6,8 @@ import { SyncService } from '../../../core/services/sync.service';
 import { FilterService } from '../../../core/services/filter.service';
 import { Trade } from '../../../core/models/trade.model';
 import { TradeTableComponent } from '../../../shared/components/trade-table/trade-table.component';
+import { filterTradeAssetClass, injectAssetClassFilter } from '../../../core/utils/asset-class-filter';
+import { OptionsActivityComponent } from '../../options-activity/options-activity.component';
 
 type SortField = 'symbol' | 'assetType' | 'entryDate' | 'pnl' | 'status';
 type SortDirection = 'asc' | 'desc';
@@ -13,7 +15,7 @@ type SortDirection = 'asc' | 'desc';
 @Component({
     selector: 'app-trade-list',
     standalone: true,
-    imports: [CurrencyPipe, RouterLink, TradeTableComponent],
+    imports: [CurrencyPipe, RouterLink, TradeTableComponent, OptionsActivityComponent],
     templateUrl: './trade-list.html',
     styleUrl: './trade-list.scss'
 })
@@ -22,6 +24,7 @@ export class TradeListComponent {
     private syncService = inject(SyncService);
     private filterService = inject(FilterService);
     private document = inject(DOCUMENT);
+    readonly assetClass = injectAssetClassFilter();
 
     // Signals for filtering and sorting
     searchQuery = signal('');
@@ -37,7 +40,13 @@ export class TradeListComponent {
 
     isImporting = this.syncService.isSyncing;
 
-    constructor() { }
+    constructor() {
+        effect(() => {
+            this.assetClass();
+            this.visibleCount.set(50);
+            this.selectedTradeIds.set(new Set());
+        });
+    }
 
     async importTrades() {
         try {
@@ -60,12 +69,13 @@ export class TradeListComponent {
     // Account-filtered trades (no search/status filter) — used for stats so they
     // reflect the selected account regardless of what's typed in the search box.
     private accountFilteredTrades = computed(() =>
-        this.filterService.filterTradesIgnoreDateRange(this.allTrades())
+        filterTradeAssetClass(this.filterService.filterTradesIgnoreDateRange(this.allTrades()), this.assetClass())
     );
+    readonly hasLoggedTrades = computed(() => this.accountFilteredTrades().length > 0);
 
     // Filtered and sorted trades (account filter applied via FilterService)
     filteredTrades = computed(() => {
-        let trades = this.filterService.filterTradesIgnoreDateRange(this.allTrades());
+        let trades = this.accountFilteredTrades();
 
         // Filter by search query
         const query = this.searchQuery().toLowerCase();

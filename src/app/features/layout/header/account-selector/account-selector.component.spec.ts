@@ -1,11 +1,13 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccountService } from '../../../../core/services/account.service';
+import { OptionsActivityService, type SavedOptionsAccount } from '../../../options-activity/options-activity.service';
 import { AccountSelectorComponent } from './account-selector.component';
 
 describe('header account selector', () => {
-    function setup() {
+    function setup(saved: SavedOptionsAccount[] | null = null) {
         const ids = signal([1, 2]);
         const balance = signal<number | null>(1200);
         const busy = signal(false);
@@ -19,13 +21,15 @@ describe('header account selector', () => {
             selectAll: vi.fn(() => ids.set([1, 2])), deselectAll: vi.fn(() => ids.set([])),
             toggle: vi.fn((id: number) => ids.update(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])),
         };
-        TestBed.configureTestingModule({ providers: [{ provide: AccountService, useValue: account }] });
+        const options = { accounts: signal(saved), discoverInPicker: () => !!saved, loadAccounts: vi.fn(async () => undefined) };
+        TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: AccountService, useValue: account },
+            { provide: OptionsActivityService, useValue: options }] });
         const fixture = TestBed.createComponent(AccountSelectorComponent);
         fixture.detectChanges();
         const root = fixture.nativeElement as HTMLElement;
         const trigger = root.querySelector<HTMLButtonElement>('.acct-widget__trigger')!;
         const open = async () => { trigger.click(); fixture.detectChanges(); await fixture.whenStable(); };
-        return { fixture, root, trigger, account, ids, balance, busy, open };
+        return { fixture, root, trigger, account, ids, balance, busy, open, options };
     }
     afterEach(() => TestBed.resetTestingModule());
 
@@ -68,6 +72,17 @@ describe('header account selector', () => {
         root.querySelectorAll<HTMLButtonElement>('.acct-dropdown__action')[1].click(); fixture.detectChanges();
         expect(account.deselectAll).toHaveBeenCalledOnce();
         expect(ids()).toEqual([]);
+    });
+
+    it('labels futures accounts and links options history without including it in the balance selection', async () => {
+        const { root, open, ids, options } = setup([{ id: 'saved-account', label: 'Robinhood investment account 1' }]);
+        await open();
+        expect(options.loadAccounts).toHaveBeenCalledOnce();
+        expect(root.textContent).toContain('Futures');
+        expect(root.querySelector('a.acct-dropdown__import-link')?.getAttribute('href')).toBe('/journal/trades?asset=options&optionsAccount=saved-account');
+        expect(root.querySelectorAll('input[type=checkbox]')).toHaveLength(1);
+        expect(ids()).toEqual([1, 2]);
+        expect(root.textContent).toContain('$1,200.00');
     });
 
     it('collapses historical accounts without changing selections or totals', async () => {

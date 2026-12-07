@@ -4,9 +4,10 @@
     <div class="trade-list__header">
       <div>
         <h1 class="page-title">Trade Journal</h1>
-        <p class="page-subtitle">All your trades in one place</p>
+        <p class="page-subtitle">{{ assetClass() === 'options' ? 'Logged trades and saved broker activity' : 'Review your recorded trades' }}</p>
       </div>
       <div class="trade-list__header-actions">
+        @if (assetClass() !== 'options') {
         <button (click)="importTrades()" [disabled]="isImporting()" class="btn-secondary">
           <svg width="20" height="20" [class.animate-spin]="isImporting()" fill="none"
                stroke="currentColor" viewBox="0 0 24 24">
@@ -20,6 +21,7 @@
           </svg>
           {{ isImporting() ? 'Syncing...' : 'Import' }}
         </button>
+        }
         <a routerLink="/journal/trade/new" class="btn-primary">
           <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
@@ -29,6 +31,12 @@
       </div>
     </div>
 
+    @if (assetClass() === 'options') {
+      <app-options-activity class="trade-list__options-activity" />
+    }
+
+    @if (assetClass() !== 'options' || hasLoggedTrades()) {
+    @if (assetClass() === 'options') { <h2 class="trade-list__logged-heading">Logged options trades</h2> }
     <!-- Stats Cards -->
     <div class="trade-list__stats-grid">
       <div class="card-sm">
@@ -115,6 +123,7 @@
           </button>
         </div>
       }
+    }
     }
   </div>
 

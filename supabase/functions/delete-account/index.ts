@@ -3,6 +3,10 @@ import { admin, stripe, withBillingLock, readBilling,
 import { hasRecentAuthentication } from '../_shared/recent-auth.ts';
 import { stopCustomerBilling } from '../_shared/billing-lifecycle.ts';
 import { deleteUserWithSounds } from './storage-cleanup.ts';
+import { queueRobinhoodBetaErasure } from '../_shared/brokers/robinhood-beta.ts';
+import { createRobinhoodBetaStore } from '../_shared/brokers/robinhood-beta-store.ts';
+
+const withRobinhoodMember = createRobinhoodBetaStore(admin);
 
 Deno.serve(async req => {
     const headers = cors(req);
@@ -16,6 +20,9 @@ Deno.serve(async req => {
             // Durable fail-closed state: checkout stays blocked if cancellation
             // partially fails. Retrying deletion safely completes the operation.
             check((await admin.from('billing').upsert({ user_id: user.id, deletion_pending: true }, { onConflict: 'user_id' })).error);
+            // Explicit NVZN account deletion also queues erasure with SnapTrade for app-managed beta users.
+            // Do this even when the beta is paused. A failure retains the NVZN account for retry.
+            await queueRobinhoodBetaErasure(user.id, name => Deno.env.get(name), withRobinhoodMember);
             const customer = billing?.stripe_customer_id;
             if (customer) {
                 await stopCustomerBilling(stripe, customer, renew);

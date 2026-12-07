@@ -41,11 +41,12 @@
             </div>
         </div>
 
-        <!-- Day Summary Card -->
-        <app-day-summary [trades]="form.dayTrades()" [startBalance]="form.priorBalance()" [date]="form.selectedDate()"></app-day-summary>
-
-        <!-- Saved AI analyses for this day -->
-        <app-saved-analyses [date]="form.selectedDate()"></app-saved-analyses>
+        @if (form.assetClass() === 'options') {
+            <app-options-activity [date]="form.selectedDate()" />
+        } @else {
+            <app-day-summary [trades]="form.dayTrades()" [startBalance]="form.priorBalance()" [date]="form.selectedDate()" />
+            <app-saved-analyses [date]="form.selectedDate()" />
+        }
 
         <!-- Mood, Discipline & Day Summary -->
         <div class="dj-ratings" (click)="tagsState.showTagDropdown.set(false)">
@@ -71,6 +72,7 @@
                 </div>
                 <p class="rating-group__hint">{{ form.moodLabel(form.discipline()) }}</p>
             </div>
+            @if (form.assetClass() !== 'options') {
             <div>
                 <label class="rating-group__label">Day summary</label>
                 <div class="day-stats__pnl" [class.positive]="form.dayPnl() > 0" [class.negative]="form.dayPnl() < 0">
@@ -80,6 +82,7 @@
                     {{ form.dayTrades().length }} execution record{{ form.dayTrades().length !== 1 ? 's' : '' }}
                 </div>
             </div>
+            }
 
             <!-- Tags row — full width -->
             <div class="dj-ratings__tags-row" (click)="$event.stopPropagation()">

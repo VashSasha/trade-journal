@@ -5,13 +5,14 @@
             <p>Prepare, review, and build on each trading day.</p>
         </header>
         <nav class="journal-tabs" aria-label="Journal views">
-            <a routerLink="daily" routerLinkActive="active" ariaCurrentWhenActive="page" class="journal-tab">
+            <a routerLink="daily" queryParamsHandling="preserve" routerLinkActive="active" ariaCurrentWhenActive="page" class="journal-tab">
                 Daily journal
             </a>
-            <a routerLink="trades" routerLinkActive="active" ariaCurrentWhenActive="page" [routerLinkActiveOptions]="{ exact: true }" class="journal-tab">
+            <a routerLink="trades" queryParamsHandling="preserve" routerLinkActive="active" ariaCurrentWhenActive="page" [routerLinkActiveOptions]="{ exact: true }" class="journal-tab">
                 Trade notes
             </a>
         </nav>
+        <app-asset-class-switcher class="journal-asset-switcher" />
 
         <div class="journal-content">
             <router-outlet></router-outlet>

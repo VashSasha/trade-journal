@@ -32,7 +32,7 @@
             <div class="acct-dropdown__header">
                 <div>
                     <h2 id="account-selection-title">Trading accounts</h2>
-                    <p>{{ accountService.selectedIds().length }} selected across your workspace</p>
+                    <p>{{ accountService.selectedIds().length }} selected for balances and P&amp;L</p>
                 </div>
                 <button #closeButton type="button" class="acct-dropdown__close" (click)="closeDropdown()" aria-label="Close account selector">
                     <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -41,7 +41,7 @@
                 </button>
             </div>
             <input type="search" class="acct-dropdown__search" aria-label="Search all accounts"
-                placeholder="Search name, ID or account type" [value]="search()"
+                placeholder="Search name, broker or asset class" [value]="search()"
                 (input)="search.set($any($event.target).value)" />
             <div class="acct-dropdown__actions">
                 <button type="button" class="acct-dropdown__action" (click)="accountService.selectAll()">Select all</button>
@@ -59,7 +59,7 @@
                             (change)="accountService.toggle(account.id)"/>
                         <div>
                             <div class="acct-dropdown__item-name">{{ account.name }}</div>
-                            <div class="acct-dropdown__item-id">ID: {{ account.id }}</div>
+                            <div class="acct-dropdown__item-id">Tradovate <span class="acct-dropdown__asset">Futures</span> ID: {{ account.id }}</div>
                         </div>
                     </div>
                     <div class="acct-dropdown__item-balance">
@@ -93,7 +93,7 @@
                                 {{ account.name }}
                                 <span class="acct-dropdown__item-badge">Historical</span>
                             </div>
-                            <div class="acct-dropdown__item-id">ID: {{ account.id }}</div>
+                            <div class="acct-dropdown__item-id">Tradovate <span class="acct-dropdown__asset">Futures</span> ID: {{ account.id }}</div>
                         </div>
                     </div>
                     @if (accountService.accountBalances().has(account.id)) {
@@ -107,6 +107,22 @@
                 }
                 }
                 </div>
+                }
+
+                @if (matchingOptions().length) {
+                    <div class="acct-dropdown__section-label">Imported options · {{ matchingOptions().length }}</div>
+                    @for (account of matchingOptions(); track account.id) {
+                        <a class="acct-dropdown__item acct-dropdown__import-link" routerLink="/journal/trades"
+                            [queryParams]="{ asset: 'options', optionsAccount: account.id }" (click)="closeDropdown(false)">
+                            <div>
+                                <div class="acct-dropdown__item-name">{{ account.label }}</div>
+                                <div class="acct-dropdown__item-id"><span class="acct-dropdown__asset">Options</span> Read-only history</div>
+                            </div>
+                            <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 6l6 6-6 6"/>
+                            </svg>
+                        </a>
+                    }
                 }
             </div>
 

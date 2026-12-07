@@ -3,6 +3,7 @@ import { AccountService } from '../../core/services/account.service';
 import { FilterService } from '../../core/services/filter.service';
 import { TradeService } from '../../core/services/trade.service';
 import { buildEquityCurve } from '../../core/utils/trade-stats.utils';
+import { filterTradeAssetClass, injectAssetClassFilter } from '../../core/utils/asset-class-filter';
 import {
     AnalyticsUnit,
     analyticsUnitLabel,
@@ -16,9 +17,10 @@ export class AnalyticsDataService {
     private readonly trades = inject(TradeService);
     private readonly accounts = inject(AccountService);
 
+    readonly assetClass = injectAssetClassFilter();
     readonly unit = signal<AnalyticsUnit>('decision');
     readonly unitLabel = computed(() => analyticsUnitLabel(this.unit()));
-    readonly filteredTrades = computed(() => this.filters.filterTrades(this.trades.trades()));
+    readonly filteredTrades = computed(() => filterTradeAssetClass(this.filters.filterTrades(this.trades.trades()), this.assetClass()));
     readonly observations = computed(() =>
         buildAnalyticsObservations(this.filteredTrades(), this.unit()),
     );
@@ -26,7 +28,7 @@ export class AnalyticsDataService {
     readonly equityCurveData = computed(() => {
         const filtered = this.filteredTrades();
         const accountIds = this.filters.filters().accountIds;
-        const allClosed = this.trades.trades().filter(trade => {
+        const allClosed = filterTradeAssetClass(this.trades.trades(), this.assetClass()).filter(trade => {
             if (trade.status !== 'closed' || trade.netPnl === undefined) return false;
             if (accountIds.length > 0 && trade.accountId && trade.accountId !== '0') {
                 return accountIds.includes(trade.accountId);

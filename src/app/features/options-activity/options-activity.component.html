@@ -1,0 +1,54 @@
+<section class="options-activity card" aria-label="Options activity">
+    <header class="options-activity__header">
+        <div>
+            <h2>Options activity</h2>
+            <p>Saved Robinhood transactions in UTC. Cash amounts are not trade P&amp;L.</p>
+        </div>
+        @if (account(); as selected) {
+            @if ((accounts()?.length ?? 0) > 1) {
+                <select class="options-activity__account" aria-label="Options account" [value]="selected.id"
+                    (change)="select($any($event.target).value)">
+                    @for (item of accounts(); track item.id) { <option [value]="item.id">{{ item.label }}</option> }
+                </select>
+            } @else {
+                <span class="options-activity__label">{{ selected.label }}</span>
+            }
+        }
+    </header>
+
+    @if (accountsError() || pageError()) {
+        <p class="options-activity__notice" role="alert">
+            Could not load saved options activity.
+            <button type="button" class="btn-secondary" (click)="accountsError() ? loadAccounts() : nextPage()">Retry</button>
+        </p>
+    } @else if (loadingAccounts() && !accounts()) {
+        <p class="options-activity__notice" role="status">Loading options accounts…</p>
+    } @else if (!accounts()) {
+        <p class="options-activity__notice">No Robinhood import history is available in this workspace.</p>
+    } @else if (!account()) {
+        <p class="options-activity__notice">No saved options transactions yet.</p>
+    } @else if (loadingPage() && !activity()) {
+        <p class="options-activity__notice" role="status">Loading transactions…</p>
+    } @else if (activity()?.rows?.length === 0) {
+        <p class="options-activity__notice">{{ date() ? 'No options transactions on this date.' : 'No options transactions in this account.' }}</p>
+    }
+
+    @if (activity(); as page) {
+        @if (page.rows.length) {
+            <ul class="options-activity__list" aria-label="Saved transactions">
+                @for (row of page.rows; track $index) {
+                    <li class="options-activity__row">
+                        <div><strong>{{ row.contract_symbol }}</strong><span>{{ row.transaction_date }} UTC</span></div>
+                        <div><strong>{{ row.activity_type.replaceAll('_', ' ') }}</strong><span>{{ row.units }} units · Price/share {{ row.price_per_share ?? '—' }}</span></div>
+                        <div class="options-activity__amount"><strong>{{ row.amount }} {{ row.currency ?? '' }}</strong><span>Cash amount · Fee {{ row.recorded_fee ?? '—' }}</span></div>
+                    </li>
+                }
+            </ul>
+        }
+        @if (page.nextOffset !== null && !pageError()) {
+            <button type="button" class="options-activity__more btn-secondary" [disabled]="loadingPage()" (click)="nextPage()">
+                {{ loadingPage() ? 'Loading…' : 'Load more' }}
+            </button>
+        }
+    }
+</section>

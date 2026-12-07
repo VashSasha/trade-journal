@@ -19,11 +19,12 @@ import { SavedAnalysesComponent } from './components/saved-analyses/saved-analys
 import { AiAnalysisService } from './components/saved-analyses/ai-analysis.service';
 import { SafeHtmlPipe } from '../../../shared/pipes/safe-html.pipe';
 import { JournalTimelineComponent } from './components/journal-timeline/journal-timeline.component';
+import { OptionsActivityComponent } from '../../options-activity/options-activity.component';
 
 @Component({
     selector: 'app-daily-journal',
     standalone: true,
-    imports: [DatePipe, CurrencyPipe, FormsModule, RichEditorComponent, TradeTableComponent, DaySummaryComponent, DjNewsComponent, DjRulesComponent, SavedAnalysesComponent, SafeHtmlPipe, JournalTimelineComponent],
+    imports: [DatePipe, CurrencyPipe, FormsModule, RichEditorComponent, TradeTableComponent, DaySummaryComponent, DjNewsComponent, DjRulesComponent, SavedAnalysesComponent, SafeHtmlPipe, JournalTimelineComponent, OptionsActivityComponent],
     providers: [JournalFormState, JournalNewsState, JournalRulesState, JournalTemplatesState, JournalTagsState, AiAnalysisService],
     templateUrl: './daily-journal.component.html',
     styleUrl: './daily-journal.component.scss'

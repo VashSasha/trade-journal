@@ -9,6 +9,7 @@ import { buildTimelineEntry, groupEntriesByMonth, MonthGroup, TimelineEntry } fr
 import { tradeSessionDateStr } from '../../../../core/utils/market-holidays';
 import { computeWindowedBalance } from '../../../../core/utils/trade-stats.utils';
 import { NewsEventTag } from '../../../../core/models/daily-journal.model';
+import { filterTradeAssetClass, injectAssetClassFilter } from '../../../../core/utils/asset-class-filter';
 
 function localDateStr(date: Date): string {
     const y = date.getFullYear();
@@ -25,6 +26,7 @@ export class JournalFormState {
     private economicCalendarService = inject(EconomicCalendarService);
     private accountService = inject(AccountService);
     private filterService = inject(FilterService);
+    readonly assetClass = injectAssetClassFilter();
 
     selectedDate = signal(localDateStr(new Date()));
     lastSaved = signal<Date | null>(null);
@@ -49,7 +51,7 @@ export class JournalFormState {
     // source of truth as every other page (the calendar-heatmap pattern:
     // account/symbol filters apply, date navigation is our own).
     private filteredTrades = computed(() =>
-        this.filterService.filterTradesIgnoreDateRange(this.tradeService.trades())
+        filterTradeAssetClass(this.filterService.filterTradesIgnoreDateRange(this.tradeService.trades()), this.assetClass())
     );
 
     dayTrades = computed(() => {
