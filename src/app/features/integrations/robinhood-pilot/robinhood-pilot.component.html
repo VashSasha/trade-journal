@@ -12,7 +12,12 @@
     @if (error(); as message) { <p class="robinhood-pilot__error" role="alert">{{ message }}</p> }
 
     @if (status(); as pilot) {
-        @if (pilot.phase !== 'connected') {
+        @if (pilot.phase === 'disconnecting') {
+            <p role="status">
+                Robinhood imports are paused. Your saved records are still here.
+                {{ pilot.canDisconnect ? 'We couldn’t confirm the unlink. Try disconnecting again.' : 'Refresh status after SnapTrade finishes disconnecting.' }}
+            </p>
+        } @else if (pilot.phase !== 'connected') {
             <div class="robinhood-pilot__group">
                 <p>{{ pilot.phase === 'reconnect' ? 'Reconnect through SnapTrade to keep using the same account.' : 'SnapTrade handles the Robinhood sign-in. NVZN does not ask for your broker password.' }}</p>
                 <label class="robinhood-pilot__consent">
@@ -57,6 +62,24 @@
                     <p role="status">SnapTrade hasn’t reported a history sync date yet. Refresh status before importing.</p>
                 }
             </form>
+        }
+
+        @if (pilot.canDisconnect) {
+            <div class="robinhood-pilot__group">
+                @if (confirmDisconnect()) {
+                    <p id="robinhood-disconnect-copy">Disconnect Robinhood and stop future imports? Your saved records will stay.</p>
+                    <div class="robinhood-pilot__actions" role="group" aria-describedby="robinhood-disconnect-copy">
+                        <button type="button" class="btn-danger" [disabled]="!!busy()" (click)="disconnect()">
+                            {{ busy() === 'disconnect' ? 'Disconnecting…' : 'Confirm disconnect' }}
+                        </button>
+                        <button type="button" class="btn-secondary" [disabled]="!!busy()" (click)="confirmDisconnect.set(false)">Cancel</button>
+                    </div>
+                } @else {
+                    <button type="button" class="btn-secondary" [disabled]="!!busy()" (click)="confirmDisconnect.set(true)">
+                        {{ pilot.phase === 'disconnecting' ? 'Retry disconnect' : 'Disconnect Robinhood' }}
+                    </button>
+                }
+            </div>
         }
     }
 

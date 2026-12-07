@@ -36,7 +36,7 @@ export const ACCOUNT_ROUTES: Routes = [
                     .then(m => m.SettingsPageComponent)
             },
             {
-                // Intentionally unlisted. The function permits only the designated pilot owner.
+                // Intentionally unlisted. Use the same plan gate as the regular broker page.
                 path: 'integrations/robinhood',
                 canActivate: [planGuard('broker')],
                 loadComponent: () => import('../integrations/robinhood-pilot/robinhood-pilot.component')

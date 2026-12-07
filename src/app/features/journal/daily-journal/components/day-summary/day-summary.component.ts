@@ -10,6 +10,7 @@ import { tradeSessionDateStr } from '../../../../../core/utils/market-holidays';
 import { AccountSettingsService } from '../../../../../core/services/account-settings.service';
 import { DailyJournalService } from '../../../../../core/services/daily-journal.service';
 import { FilterService } from '../../../../../core/services/filter.service';
+import { filterTradeAssetClass } from '../../../../../core/utils/asset-class-filter';
 import { TradeService } from '../../../../../core/services/trade.service';
 import { AI_GENERIC_ERROR, AI_STREAM_TIMEOUT_MS, OpenAiService } from '../../../../../core/services/openai.service';
 import {
@@ -350,7 +351,7 @@ Coaching instruction: assess frequency and overtrading from ${activity.decisionC
     const date = this.date;
     if (!date) return '';
 
-    const all = this.filterService.filterTradesIgnoreDateRange(this.tradeService.trades());
+    const all = filterTradeAssetClass(this.filterService.filterTradesIgnoreDateRange(this.tradeService.trades()), this.journalForm?.assetClass?.() ?? 'all');
     const windowStart = this.shiftDate(date, -30);
     const dayPnls = new Map<string, number>();
     const windowTrades: Trade[] = [];

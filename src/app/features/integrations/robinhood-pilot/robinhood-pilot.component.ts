@@ -20,9 +20,10 @@ export class RobinhoodPilotComponent implements OnInit {
 
     readonly workspaceUrl = '/account/integrations';
     readonly status = signal<PilotStatus | null>(null);
-    readonly busy = signal<'status' | 'connect' | 'import' | null>(null);
+    readonly busy = signal<'status' | 'connect' | 'import' | 'disconnect' | null>(null);
     readonly error = signal<string | null>(null);
     readonly agreed = signal(false);
+    readonly confirmDisconnect = signal(false);
     readonly selectedId = signal('');
     readonly startDate = signal('');
     readonly endDate = signal('');
@@ -32,7 +33,8 @@ export class RobinhoodPilotComponent implements OnInit {
         const max = this.account()?.syncedThrough;
         const start = this.startDate();
         const end = this.endDate();
-        return !!max && !!start && !!end && start <= end && end <= max && Date.parse(end) - Date.parse(start) < 31 * 86_400_000;
+        return this.status()?.phase === 'connected' && !!max && !!start && !!end && start <= end && end <= max &&
+            Date.parse(end) - Date.parse(start) < 31 * 86_400_000;
     });
 
     ngOnInit(): void {
@@ -79,10 +81,20 @@ export class RobinhoodPilotComponent implements OnInit {
         });
     }
 
+    async disconnect(): Promise<void> {
+        if (!this.status()?.canDisconnect || !this.confirmDisconnect()) return;
+        await this.run('disconnect', async () => {
+            this.status.set(await this.api.disconnect());
+            this.confirmDisconnect.set(false);
+            this.select('');
+        });
+    }
+
     private async loadStatus(): Promise<void> {
         const status = await this.api.status();
         const previous = this.account();
         const keep = status.accounts.find(account => account.id === this.selectedId());
+        this.confirmDisconnect.set(false);
         this.status.set(status);
         if (!keep || keep.syncedThrough !== previous?.syncedThrough) this.select(keep?.id ?? status.accounts[0]?.id ?? '');
     }

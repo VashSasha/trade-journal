@@ -38,6 +38,7 @@ function setup(options: { consent?: boolean; links?: unknown[]; results?: unknow
     const handler = createRobinhoodPilotHandler({
         pilot: options.off ? null : { ownerId: account.userId, origin: ORIGIN, provider },
         authenticate: jwt => Promise.resolve(jwt === 'pilot-token' ? account.userId : jwt === 'other-token' ? otherId : null),
+        effectivePlan: () => Promise.resolve('premium'),
         hasConsent: () => Promise.resolve(consent),
         recordConsent: (owner, version) => {
             assert.equal(owner, account.userId);

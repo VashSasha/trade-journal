@@ -1,16 +1,19 @@
 import { afterNextRender, Component, computed, inject, Injector, signal, OnInit, HostListener, ElementRef, viewChild } from '@angular/core';
 import { CurrencyPipe } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { AccountService } from '../../../../core/services/account.service';
+import { OptionsActivityService } from '../../../options-activity/options-activity.service';
 
 @Component({
     selector: 'app-account-selector',
     standalone: true,
-    imports: [CurrencyPipe],
+    imports: [CurrencyPipe, RouterLink],
     templateUrl: './account-selector.component.html',
     styleUrl: './account-selector.component.scss'
 })
 export class AccountSelectorComponent implements OnInit {
     accountService = inject(AccountService);
+    private readonly options = inject(OptionsActivityService);
     private elRef = inject(ElementRef);
     private readonly injector = inject(Injector);
     private readonly trigger = viewChild<ElementRef<HTMLButtonElement>>('trigger');
@@ -21,6 +24,10 @@ export class AccountSelectorComponent implements OnInit {
     readonly historyExpanded = signal(false);
     readonly matchingActive = computed(() => this.matchAccounts(this.accountService.accounts()));
     readonly matchingHistory = computed(() => this.matchAccounts(this.accountService.historicalAccounts()));
+    readonly matchingOptions = computed(() => {
+        const query = this.search().trim().toLowerCase();
+        return (this.options.accounts() ?? []).filter(account => `${account.label} options`.toLowerCase().includes(query));
+    });
     readonly showHistory = computed(() => !!this.search().trim() || this.historyExpanded());
     readonly selectedHistoryCount = computed(() => {
         const selected = new Set(this.accountService.selectedIds());
@@ -29,7 +36,7 @@ export class AccountSelectorComponent implements OnInit {
 
     private matchAccounts<T extends { id: number; name: string; accountType?: string }>(accounts: T[]): T[] {
         const query = this.search().trim().toLowerCase();
-        return query ? accounts.filter(a => `${a.name} ${a.id} ${a.accountType ?? ''}`.toLowerCase().includes(query)) : accounts;
+        return query ? accounts.filter(a => `${a.name} ${a.id} ${a.accountType ?? ''} Tradovate futures`.toLowerCase().includes(query)) : accounts;
     }
     readonly selectionLabel = computed(() => {
         const ids = this.accountService.selectedIds();
@@ -46,6 +53,7 @@ export class AccountSelectorComponent implements OnInit {
     toggleDropdown(): void {
         if (this.dropdownOpen()) { this.closeDropdown(); return; }
         this.dropdownOpen.set(true);
+        if (this.options.discoverInPicker()) void this.options.loadAccounts().catch(() => undefined);
         afterNextRender(() => {
             if (this.dropdownOpen()) this.closeButton()?.nativeElement.focus();
         }, { injector: this.injector });

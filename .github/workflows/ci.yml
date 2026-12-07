@@ -65,7 +65,7 @@ jobs:
         env:
           DENO_NO_PACKAGE_JSON: '1'
         run: |
-          deno check --no-lock --node-modules-dir=none supabase/functions/robinhood-pilot/index.ts
+          deno check --no-lock --node-modules-dir=none supabase/functions/robinhood-pilot/index.ts supabase/functions/delete-account/index.ts
           deno run --no-prompt --no-lock --node-modules-dir=none --allow-read --allow-env scripts/test-options-broker-import.ts
 
       - name: Build web app

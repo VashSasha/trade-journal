@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { SupabaseService } from '../../../core/services/supabase.service';
+import { OptionsActivityService } from '../../options-activity/options-activity.service';
 
 export interface PilotAccount {
     id: string;
@@ -9,9 +10,10 @@ export interface PilotAccount {
 }
 
 export interface PilotStatus {
-    phase: 'connect' | 'reconnect' | 'connected';
+    phase: 'connect' | 'reconnect' | 'connected' | 'disconnecting';
     termsVersion: string;
     accounts: PilotAccount[];
+    canDisconnect?: boolean;
 }
 
 export interface PilotImport {
@@ -34,6 +36,7 @@ export interface PilotImport {
 @Injectable()
 export class RobinhoodPilotService {
     private readonly supabase = inject(SupabaseService).client;
+    private readonly history = inject(OptionsActivityService);
 
     status() { return this.invoke<PilotStatus>({ action: 'status' }); }
 
@@ -49,9 +52,13 @@ export class RobinhoodPilotService {
         return next.href;
     }
 
-    importWindow(accountId: string, startDate: string, endDate: string) {
-        return this.invoke<PilotImport>({ action: 'import', accountId, startDate, endDate }, 75_000);
+    async importWindow(accountId: string, startDate: string, endDate: string) {
+        const result = await this.invoke<PilotImport>({ action: 'import', accountId, startDate, endDate }, 75_000);
+        this.history.invalidateAccounts();
+        return result;
     }
+
+    disconnect() { return this.invoke<PilotStatus>({ action: 'disconnect', confirmed: true }); }
 
     private async invoke<T>(body: Record<string, string | boolean>, timeout = 25_000): Promise<T> {
         const { data, error } = await this.supabase.functions.invoke<T>('robinhood-pilot', { body, timeout });

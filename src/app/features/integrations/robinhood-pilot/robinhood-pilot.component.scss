@@ -50,6 +50,7 @@
     }
 
     &__dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+    &__actions { display: flex; flex-wrap: wrap; gap: .5rem; }
     & &__error { color: var(--color-negative); }
     summary { cursor: pointer; color: var(--color-accent); }
 

@@ -5,6 +5,7 @@
                 <h1 class="page-title">Analytics</h1>
                 <p class="page-subtitle">Understand the behavior behind your performance</p>
             </div>
+            @if (data.assetClass() !== 'options') {
             <button type="button" class="analytics__customize" [class.is-active]="layout.editing()"
                 (click)="toggleEditing()">
                 @if (layout.editing()) {
@@ -19,8 +20,13 @@
                     Customize
                 }
             </button>
+            }
         </header>
 
+        <app-asset-class-switcher class="analytics__asset-switcher" />
+        @if (data.assetClass() === 'options') { <app-options-activity /> }
+
+        <div [hidden]="data.assetClass() === 'options'">
         <app-filter-toolbar />
 
         <div class="analytics__lens">
@@ -82,5 +88,6 @@
                 <span>Choose Customize to bring a widget back.</span>
             </div>
         </app-widget-grid>
+        </div>
     </div>
 </div>

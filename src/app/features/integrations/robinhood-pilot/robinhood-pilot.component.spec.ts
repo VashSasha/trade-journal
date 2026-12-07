@@ -3,6 +3,7 @@ import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SupabaseService } from '../../../core/services/supabase.service';
+import { OptionsActivityService } from '../../options-activity/options-activity.service';
 import { RobinhoodPilotComponent } from './robinhood-pilot.component';
 import type { PilotStatus } from './robinhood-pilot.service';
 
@@ -16,19 +17,22 @@ const noError = (data: unknown) => ({ data, error: null });
 const button = (root: HTMLElement, label: string) => [...root.querySelectorAll('button')].find(entry => entry.textContent?.trim() === label)!;
 
 async function setup(status: PilotStatus, url = path, importResult?: Promise<ReturnType<typeof noError>>) {
+    const invalidateAccounts = vi.fn();
     const invoke = vi.fn(async (_name: string, { body }: { body: Record<string, unknown> }) => {
         if (body['action'] === 'status') return noError(status);
         if (body['action'] === 'connect') return noError({ url: 'https://lookalike.invalid/snapTrade/redeemToken?token=test' });
+        if (body['action'] === 'disconnect') return noError({ phase: 'disconnecting', canDisconnect: false, termsVersion: status.termsVersion, accounts: [] });
         return await importResult ?? noError({ scannedCount: 0, optionEventCount: 0, insertedCount: 0, sample: [] });
     });
     TestBed.configureTestingModule({ providers: [
         provideRouter([{ path: 'account/integrations/robinhood', component: RobinhoodPilotComponent }]),
         { provide: SupabaseService, useValue: { client: { functions: { invoke } } } },
+        { provide: OptionsActivityService, useValue: { invalidateAccounts } },
     ] });
     const harness = await RouterTestingHarness.create(url);
     await harness.fixture.whenStable();
     harness.detectChanges();
-    return { harness, invoke, root: harness.routeNativeElement! };
+    return { harness, invoke, invalidateAccounts, root: harness.routeNativeElement! };
 }
 
 afterEach(() => TestBed.resetTestingModule());
@@ -52,12 +56,31 @@ describe('Robinhood pilot settings', () => {
         const { root } = await setup({ ...connected, accounts: [{ ...connected.accounts[0], syncedThrough: null }] });
         expect(root.textContent).toContain('hasn’t reported a history sync date');
         expect(root.querySelector('button[type=submit]')).toBeNull();
+        expect(button(root, 'Disconnect Robinhood')).toBeUndefined();
+    });
+
+    it('only disconnects after confirmation and removes import controls while pending', async () => {
+        const { harness, invoke, root } = await setup({ ...connected, canDisconnect: true });
+        button(root, 'Disconnect Robinhood').click(); harness.detectChanges();
+        expect(root.textContent).toContain('Your saved records will stay');
+        button(root, 'Cancel').click(); harness.detectChanges();
+        expect(invoke).toHaveBeenCalledTimes(1);
+        button(root, 'Disconnect Robinhood').click(); harness.detectChanges();
+        const confirm = button(root, 'Confirm disconnect');
+        confirm.click(); harness.detectChanges(); confirm.click();
+        await vi.waitFor(() => {
+            harness.detectChanges();
+            expect(root.textContent).toContain('Robinhood imports are paused');
+        });
+        expect(invoke).toHaveBeenCalledTimes(2);
+        expect(invoke).toHaveBeenLastCalledWith('robinhood-pilot', { body: { action: 'disconnect', confirmed: true }, timeout: 25_000 });
+        expect(root.querySelector('button[type=submit]')).toBeNull();
     });
 
     it('imports once per click, limits the date range and shows a reconciliation preview', async () => {
         let finish!: (value: ReturnType<typeof noError>) => void;
         const pending = new Promise<ReturnType<typeof noError>>(resolve => { finish = resolve; });
-        const { harness, invoke, root } = await setup(connected, path, pending);
+        const { harness, invoke, invalidateAccounts, root } = await setup(connected, path, pending);
         const submit = root.querySelector<HTMLButtonElement>('button[type=submit]')!;
         const start = root.querySelector<HTMLInputElement>('input[type=date]')!;
         start.value = '2026-10-01'; start.dispatchEvent(new Event('input')); harness.detectChanges();
@@ -80,5 +103,6 @@ describe('Robinhood pilot settings', () => {
         });
         expect(root.textContent).toContain('BUY TO OPEN');
         expect(root.textContent).toContain('Amount -62.50 USD');
+        expect(invalidateAccounts).toHaveBeenCalledOnce();
     });
 });
