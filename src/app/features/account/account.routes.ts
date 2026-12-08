@@ -35,7 +35,7 @@ export const ACCOUNT_ROUTES: Routes = [
                 loadComponent: () => import('../integrations/settings-page/settings-page.component')
                     .then(m => m.SettingsPageComponent)
             },
-            // Intentionally unlisted. The server also checks the preview origin and broker plan.
+            // The chooser lists these only when the server confirms preview access.
             ...(['robinhood', 'webull'] as const).map(optionsBroker => ({
                 path: `integrations/${optionsBroker}`,
                 data: { optionsBroker },

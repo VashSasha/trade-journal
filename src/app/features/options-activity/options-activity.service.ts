@@ -2,6 +2,7 @@ import { computed, DOCUMENT, inject, Injectable, signal } from '@angular/core';
 import { AccessPolicyService } from '../../core/services/access-policy.service';
 import { SupabaseService } from '../../core/services/supabase.service';
 import type { UserOperation } from '../../core/services/user-session.service';
+import { OPTIONS_BROKERS, type OptionsBrokerId } from '../integrations/broker-picker/broker-catalog';
 
 export interface SavedOptionsAccount { id: string; label: string; }
 export interface SavedOptionActivity {
@@ -23,6 +24,7 @@ export class OptionsActivityService {
     private readonly location = inject(DOCUMENT).location;
     private readonly cache = signal<{ scope: UserOperation; value: SavedOptionsAccount[] | null; expiresAt: number } | null>(null);
     private pending?: { scope: UserOperation; request: Promise<void> };
+    private brokerAvailability?: { scope: UserOperation; request: Promise<OptionsBrokerId[]>; expiresAt: number };
 
     readonly allowed = computed(() => this.access.canOpen('broker'));
     readonly accounts = computed(() => {
@@ -33,8 +35,28 @@ export class OptionsActivityService {
     /** No extra account-list requests when production users open the balance picker. */
     discoverInPicker(): boolean {
         if (!this.allowed()) return false;
-        return this.accounts() !== null || this.location?.hostname === 'localhost' || this.location?.hostname === '127.0.0.1' ||
-            /\.(?:trade-journal-2go|nvzn-journal)\.pages\.dev$/.test(this.location?.hostname ?? '');
+        return this.accounts() !== null || this.isPreviewHost();
+    }
+
+    private isPreviewHost(): boolean {
+        const host = this.location?.hostname;
+        return host === 'localhost' || host === '127.0.0.1' || /\.(?:trade-journal-2go|nvzn-journal)\.pages\.dev$/.test(host ?? '');
+    }
+
+    /** One lazy discovery request for the chooser, none on production. The server decides the exact origin and plan. */
+    async availableBrokers(): Promise<OptionsBrokerId[]> {
+        if (!this.allowed() || !this.isPreviewHost()) return [];
+        const cached = this.brokerAvailability;
+        if (cached && cached.expiresAt > Date.now() && this.access.isCurrent(cached.scope)) return cached.request;
+        const scope = this.access.capture();
+        const request = this.invoke<unknown>(scope, { action: 'available-brokers' })
+            .then(data => OPTIONS_BROKERS.filter(broker => Array.isArray(data) && data.includes(broker.id)).map(broker => broker.id))
+            .catch((error: unknown) => {
+                if (this.brokerAvailability?.request === request) this.brokerAvailability = undefined;
+                throw error;
+            });
+        this.brokerAvailability = { scope, request, expiresAt: Date.now() + 60_000 };
+        return request;
     }
 
     async loadAccounts(): Promise<void> {

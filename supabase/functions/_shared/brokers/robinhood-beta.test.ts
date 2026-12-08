@@ -238,6 +238,27 @@ Deno.test('Webull is separately gated and status does not enroll a new user', as
     assert.equal((await call(connect, 'legacy')).status, 404);
 });
 
+Deno.test('chooser discovers only eligible preview brokers without enrolling or contacting SnapTrade', async () => {
+    const request = { action: 'available-brokers' };
+    const open = setup({ openEnrollment: true, uninvited: true, webullEnabled: true });
+    assert.equal((await open.call(request, 'second', 'https://nvzn-journal.com')).status, 404);
+    assert.equal((await open.call(request, 'anonymous')).status, 401);
+    open.plans.set(otherOwner, 'free');
+    assert.equal((await open.call(request, 'second')).status, 403);
+    open.plans.set(otherOwner, 'premium');
+    assert.deepEqual(await (await open.call(request, 'second')).json(), ['robinhood', 'webull']);
+    assert.equal((await open.call({ ...request, broker: 'webull' }, 'second')).status, 400);
+    assert.equal(open.members.has(otherOwner), false);
+    open.paused.add(account.userId);
+    assert.deepEqual(await (await open.call(request)).json(), []);
+    assert.deepEqual(open.calls, []);
+
+    const closed = setup({ uninvited: true });
+    assert.deepEqual(await (await closed.call(request, 'second')).json(), []);
+    assert.deepEqual(await (await closed.call(request)).json(), ['robinhood']);
+    assert.deepEqual(closed.calls, []);
+});
+
 Deno.test('Webull imports and disconnects independently of Robinhood under one SnapTrade identity', async () => {
     const { call, calls, members, staged, links, webullLinks, providerId } = setup({ webullEnabled: true });
     const user = providerId(account.userId);

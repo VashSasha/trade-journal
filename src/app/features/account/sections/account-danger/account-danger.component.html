@@ -17,6 +17,17 @@
 
     <hr class="danger__divider" />
 
+    @if (canResetTrades()) {
+        <div class="danger__row">
+            <div class="danger__meta">
+                <span class="danger__name">Reset trade history</span>
+                <span class="danger__hint">Permanently clears saved journal trades. Reconnecting a broker does not require a reset.</span>
+            </div>
+            <button type="button" class="acc-btn acc-btn--danger" (click)="resetTradeHistory()">Reset trades</button>
+        </div>
+        <hr class="danger__divider" />
+    }
+
     <!-- Delete account -->
     <div class="danger__row">
         <div class="danger__meta">

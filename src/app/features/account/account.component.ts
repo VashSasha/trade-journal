@@ -1,5 +1,7 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
-import { ActivatedRoute, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { filter, map } from 'rxjs';
 import { AuthService } from '../../core/services/auth.service';
 import { AccessPolicyService, PaidFeature } from '../../core/services/access-policy.service';
 import { AccountService } from './account.service';
@@ -7,7 +9,6 @@ import { AccountService } from './account.service';
 interface SettingsLink {
     path: string;
     label: string;
-    detail: string;
     feature?: PaidFeature;
 }
 
@@ -33,20 +34,36 @@ export class AccountComponent implements OnInit {
     /** Transient toast for post-Checkout redirects. */
     readonly toast = signal<{ kind: 'success' | 'info'; text: string } | null>(null);
 
-    readonly personalLinks: readonly SettingsLink[] = [
-        { path: 'profile', label: 'Profile', detail: 'Name and account details' },
-        { path: 'sign-in', label: 'Sign-in methods', detail: 'Google, Discord and email' },
-        { path: 'plan', label: 'Plan & billing', detail: 'Membership and subscription' },
+    readonly navigation: readonly { label: string; links: readonly SettingsLink[] }[] = [
+        { label: 'Workspace', links: [
+            { path: 'integrations', label: 'Connections', feature: 'broker' },
+            { path: 'alerts', label: 'Alerts' },
+            { path: 'ai', label: 'AI & coaching' },
+            { path: 'appearance', label: 'Appearance' },
+        ] },
+        { label: 'Account', links: [
+            { path: 'profile', label: 'Profile' },
+            { path: 'sign-in', label: 'Sign-in methods' },
+            { path: 'plan', label: 'Plan & billing' },
+            { path: 'data', label: 'Account data' },
+        ] },
+        { label: 'Help', links: [{ path: 'getting-started', label: 'Getting started' }] },
     ];
 
-    readonly workspaceLinks: readonly SettingsLink[] = [
-        { path: 'getting-started', label: 'Getting started', detail: 'Set up your workspace' },
-        { path: 'integrations', label: 'Broker connections', detail: 'Accounts, sync and imports', feature: 'broker' },
-        { path: 'alerts', label: 'Alerts', detail: 'Session bells and guardrails' },
-        { path: 'ai', label: 'AI & coaching', detail: 'Tone, voice and live coaching' },
-        { path: 'appearance', label: 'Appearance', detail: 'Theme and display' },
-        { path: 'data', label: 'Account data', detail: 'Sessions and account removal' },
-    ];
+    readonly activeSection = toSignal(this.router.events.pipe(
+        filter(event => event instanceof NavigationEnd), map(() => this.currentSection()),
+    ), { initialValue: this.currentSection() });
+
+    selectSection(select: HTMLSelectElement): void {
+        const path = select.value;
+        if (!this.navigation.some(group => group.links.some(link => link.path === path))) return;
+        const restore = () => { select.value = this.activeSection(); };
+        void this.router.navigate([path], { relativeTo: this.route }).then(navigated => { if (!navigated) restore(); }, restore);
+    }
+
+    private currentSection(): string {
+        return this.route.snapshot.firstChild?.url[0]?.path ?? 'profile';
+    }
 
     async ngOnInit(): Promise<void> {
         await this.auth.authReady;

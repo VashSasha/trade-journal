@@ -4,8 +4,12 @@ export const TRADOVATE_BROKER = {
     id: 'tradovate',
     name: 'Tradovate',
     logo: '/brokers/tradovate-icon.png',
-    description: 'Futures accounts, including supported prop firms.',
 } as const;
 
-export const BROKER_CATALOG = [TRADOVATE_BROKER] as const;
-export type BrokerId = (typeof BROKER_CATALOG)[number]['id'];
+export const OPTIONS_BROKERS = [
+    { id: 'robinhood', name: 'Robinhood', logo: '/brokers/robinhood.svg' },
+    { id: 'webull', name: 'Webull US', logo: '/brokers/webull.svg' },
+] as const;
+
+export type OptionsBrokerId = (typeof OPTIONS_BROKERS)[number]['id'];
+export type BrokerId = typeof TRADOVATE_BROKER.id | OptionsBrokerId;

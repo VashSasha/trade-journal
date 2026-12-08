@@ -5,39 +5,38 @@
 
     <header class="account-page__header">
         <h1 class="account-page__title">Settings</h1>
-        <p class="account-page__subtitle">Manage your journal, connections, alerts, and account.</p>
     </header>
 
     <div class="account-page__layout">
         <nav class="settings-nav" aria-label="Settings sections">
-            <div class="settings-nav__group">
-                <p class="settings-nav__group-name">Personal</p>
-                @for (item of personalLinks; track item.path) {
-                    <a class="settings-nav__link" [routerLink]="item.path" routerLinkActive="is-active"
-                       ariaCurrentWhenActive="page">
-                        <span class="settings-nav__link-label">{{ item.label }}</span>
-                        <span class="settings-nav__link-detail">{{ item.detail }}</span>
-                    </a>
-                }
-            </div>
-
-            <div class="settings-nav__group">
-                <p class="settings-nav__group-name">Journal</p>
-                @for (item of workspaceLinks; track item.path) {
+            @for (group of navigation; track group.label) {
+                <div class="settings-nav__group">
+                    <p class="settings-nav__group-name">{{ group.label }}</p>
+                    @for (item of group.links; track item.path) {
                     <a class="settings-nav__link"
                        [class.settings-nav__link--locked]="item.feature && !access.canOpen(item.feature)"
                        [routerLink]="item.path" routerLinkActive="is-active" ariaCurrentWhenActive="page">
-                        <span class="settings-nav__link-title">
-                            <span class="settings-nav__link-label">{{ item.label }}</span>
-                            @if (item.feature && !access.canOpen(item.feature)) {
-                                <span class="settings-nav__lock">Premium</span>
-                            }
-                        </span>
-                        <span class="settings-nav__link-detail">{{ item.detail }}</span>
+                        <span>{{ item.label }}</span>
+                        @if (item.feature && !access.canOpen(item.feature)) { <span class="settings-nav__lock">Premium</span> }
                     </a>
-                }
-            </div>
+                    }
+                </div>
+            }
         </nav>
+
+        <div class="settings-select">
+            <select #section aria-label="Settings section" (change)="selectSection(section)">
+                @for (group of navigation; track group.label) {
+                    <optgroup [label]="group.label">
+                        @for (item of group.links; track item.path) {
+                            <option [value]="item.path" [selected]="activeSection() === item.path">
+                                {{ item.label }}{{ item.feature && !access.canOpen(item.feature) ? ' (Premium)' : '' }}
+                            </option>
+                        }
+                    </optgroup>
+                }
+            </select>
+        </div>
 
         <main class="account-page__content">
             <router-outlet />

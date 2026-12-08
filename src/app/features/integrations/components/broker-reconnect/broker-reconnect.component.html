@@ -1,8 +1,8 @@
 <div class="broker-reconnect">
     @if (!username()) {
-        <p>Needs reconnect · Use Add connection to sign in to Tradovate again.</p>
+        <p>Use Add broker to sign in to Tradovate again.</p>
     } @else if (!open()) {
-        <p>Needs reconnect · Saved trades are still available.</p>
+        <p>Your saved trades stay available.</p>
         <button #openButton type="button" class="btn-secondary" (click)="start()">Reconnect</button>
     } @else {
         <form class="broker-reconnect__form" (submit)="submit($event, passwordInput)">

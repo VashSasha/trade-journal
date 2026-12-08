@@ -1,11 +1,11 @@
-import { afterNextRender, Component, DestroyRef, ElementRef, Injector, signal, inject, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, Injector, signal, inject, viewChild } from '@angular/core';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 import { firstValueFrom, timeout } from 'rxjs';
 import { TradovateService, TradovateConnection } from '../../../../core/services/tradovate.service';
 import { SyncService } from '../../../../core/services/sync.service';
 import { AccountSettingsService } from '../../../../core/services/account-settings.service';
-import { TradeService } from '../../../../core/services/trade.service';
 import { DemoModeService } from '../../../../core/services/demo-mode.service';
 import { UserSessionService } from '../../../../core/services/user-session.service';
 import { BrokerSyncStatusComponent } from '../../sync-status/broker-sync-status.component';
@@ -26,13 +26,13 @@ export class TradovateSettingsComponent {
     tradovateService = inject(TradovateService);
     syncService = inject(SyncService);
     accountSettings = inject(AccountSettingsService);
-    private tradeService = inject(TradeService);
+    private readonly router = inject(Router);
     private session = inject(UserSessionService);
     private readonly injector = inject(Injector);
     private readonly destroyRef = inject(DestroyRef);
     private readonly addButton = viewChild<ElementRef<HTMLButtonElement>>('addButton');
     private readonly formHeading = viewChild<ElementRef<HTMLHeadingElement>>('formHeading');
-    readonly selectedBroker = signal<BrokerId | null>(null);
+    readonly selectedBroker = signal<'tradovate' | null>(null);
     readonly tradovateBroker = TRADOVATE_BROKER;
 
     configForm: FormGroup;
@@ -47,7 +47,8 @@ export class TradovateSettingsComponent {
     activePreset = signal<number | null | undefined>(30);
 
     // Expose service signals — settings shows all non-removed connections (including disabled)
-    connections = this.tradovateService.settingsConnections;
+    readonly connections = computed(() => [...this.tradovateService.settingsConnections()]
+        .sort((a, b) => this.priority(a) - this.priority(b) || (b.createdAt ?? '').localeCompare(a.createdAt ?? '')));
     isSyncing = this.syncService.isSyncing;
     syncLog = this.syncService.syncLog;
     syncProgress = this.syncService.syncProgress;
@@ -103,7 +104,11 @@ export class TradovateSettingsComponent {
     }
 
     selectBroker(broker: BrokerId): void {
-        if (this.isConnecting() || !this.showAddConnection() || broker !== 'tradovate') return;
+        if (this.isConnecting() || !this.showAddConnection()) return;
+        if (broker !== 'tradovate') {
+            void this.router.navigate(['/account/integrations', broker]);
+            return;
+        }
         this.selectedBroker.set(broker);
         afterNextRender(() => this.formHeading()?.nativeElement.focus(), { injector: this.injector });
     }
@@ -189,13 +194,7 @@ export class TradovateSettingsComponent {
         }
     }
 
-    resetAllTrades(): void {
-        if (confirm('Delete all trades? This cannot be undone.')) {
-            this.tradeService.clearAllTrades();
-            this.syncService.clearLog();
-            this.syncError.set(null);
-        }
-    }
+    private priority(conn: TradovateConnection): number { return conn.disabled ? 2 : conn.token ? 0 : 1; }
 
     getConnectionEnvironment(conn: TradovateConnection): string {
         return conn.config.environment === 'live' ? 'Live' : 'Simulation';

@@ -242,12 +242,27 @@ export function createRobinhoodPilotHandler(deps: PilotDependencies): (req: Requ
             const body = record(await readJson(req, 2_048));
             if (!body) throw new RequestError('Invalid pilot request.');
             const savedHistory = body.action === 'saved-accounts' || body.action === 'saved-activity';
+            const discovery = body.action === 'available-brokers';
             const broker = Object.hasOwn(body, 'broker') ? body.broker : 'robinhood';
-            if (!isSnapTradePilotBroker(broker) || (savedHistory && Object.hasOwn(body, 'broker'))) throw new RequestError('Invalid pilot request.');
+            if (!isSnapTradePilotBroker(broker) || ((savedHistory || discovery) && Object.hasOwn(body, 'broker'))) throw new RequestError('Invalid pilot request.');
             delete body.broker;
             const useLegacy = broker === 'robinhood' && legacyAllowed;
-            if (!savedHistory && !useLegacy && !betaAllows(broker)) return unavailable();
+            if (!savedHistory && !discovery && !useLegacy && !betaAllows(broker)) return unavailable();
             if (!BROKER_PLANS.has(await deps.effectivePlan(ownerId) ?? '')) return json({ error: 'Your NVZN plan doesn’t include broker connections.' }, 403);
+            if (discovery) {
+                if (!keysAre(body, 'action')) throw new RequestError('Invalid pilot request.');
+                const available: SnapTradePilotBroker[] = [];
+                if (legacyAllowed) available.push('robinhood');
+                // The chooser reads eligibility only. It must not open a SnapTrade session or enroll anyone.
+                if (betaOrigin && deps.history && (!legacyAllowed || betaAllows('webull'))) {
+                    const membership = await deps.history.betaMembership(ownerId);
+                    if (membership === 'active' || (membership === 'new' && beta.openEnrollment)) {
+                        if (!legacyAllowed && betaAllows('robinhood')) available.push('robinhood');
+                        if (betaAllows('webull')) available.push('webull');
+                    }
+                }
+                return json(available);
+            }
             const connect = body.action === 'connect';
             if (connect) {
                 if (!keysAre(body, 'action', 'agreeToTerms', 'termsVersion')) throw new RequestError('Invalid pilot request.');
