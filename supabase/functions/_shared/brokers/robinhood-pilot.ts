@@ -122,7 +122,7 @@ async function perform(
     const { termsVersion } = SNAPTRADE_PILOTS[broker];
     const name = OPTIONS_BROKERS[broker].name;
     const base = { termsVersion, accounts: [] };
-    const requireReview = () => new OptionsImportError(`The ${name} preview supports one read-only connection. Contact support to review this account.`, 409);
+    const requireReview = () => new OptionsImportError(`Only one read-only ${name} connection can be linked. Contact support to review this account.`, 409);
     const checkBetaLinks = (links: Awaited<ReturnType<typeof connections>>) => {
         if (session && (links.otherAccess || links.otherBroker || links.active.size + links.disabled.size > 1)) throw requireReview();
     };
@@ -225,19 +225,18 @@ export function createRobinhoodPilotHandler(deps: PilotDependencies): (req: Requ
         const json = (body: unknown, status = 200) => Response.json(body, { status, headers });
         if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
         if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
-        const unavailable = () => json({ error: 'This broker preview is not available on this account or site.' }, 404);
+        const unavailable = () => json({ error: 'This broker connection is not available on this account or site.' }, 404);
         const pilot = deps.pilot;
-        const beta = deps.beta;
         const origin = req.headers.get('Origin');
-        if (!origin || (pilot?.origin !== origin && beta?.origin !== origin)) return unavailable();
+        const beta = origin && deps.beta?.allowsOrigin(origin) ? deps.beta : null;
+        if (!origin || (pilot?.origin !== origin && !beta)) return unavailable();
 
         try {
             const jwt = /^Bearer ([^\s]+)$/i.exec(req.headers.get('Authorization') ?? '')?.[1];
             const ownerId = jwt && jwt.length <= 8_192 ? await deps.authenticate(jwt) : null;
-            if (!ownerId) return json({ error: 'Sign in again to use the broker preview.' }, 401);
-            const betaOrigin = beta?.origin === origin;
-            const legacyAllowed = pilot?.ownerId === ownerId && (pilot.origin === origin || (betaOrigin && beta.openEnrollment));
-            const betaAllows = (broker: SnapTradePilotBroker) => betaOrigin && beta.supportsOwner(ownerId, broker);
+            if (!ownerId) return json({ error: 'Sign in again to manage broker connections.' }, 401);
+            const legacyAllowed = pilot?.ownerId === ownerId && (pilot.origin === origin || beta?.openEnrollment === true);
+            const betaAllows = (broker: SnapTradePilotBroker) => beta?.supportsOwner(ownerId, broker) === true;
             if (!legacyAllowed && !betaAllows('robinhood') && !betaAllows('webull')) return unavailable();
             const body = record(await readJson(req, 2_048));
             if (!body) throw new RequestError('Invalid pilot request.');
@@ -254,7 +253,7 @@ export function createRobinhoodPilotHandler(deps: PilotDependencies): (req: Requ
                 const available: SnapTradePilotBroker[] = [];
                 if (legacyAllowed) available.push('robinhood');
                 // The chooser reads eligibility only. It must not open a SnapTrade session or enroll anyone.
-                if (betaOrigin && deps.history && (!legacyAllowed || betaAllows('webull'))) {
+                if (beta && deps.history && (!legacyAllowed || betaAllows('webull'))) {
                     const membership = await deps.history.betaMembership(ownerId);
                     if (membership === 'active' || (membership === 'new' && beta.openEnrollment)) {
                         if (!legacyAllowed && betaAllows('robinhood')) available.push('robinhood');
@@ -273,7 +272,7 @@ export function createRobinhoodPilotHandler(deps: PilotDependencies): (req: Requ
             if (savedHistory) {
                 const history = deps.history;
                 if (!history) return unavailable();
-                const managed = betaOrigin && (!legacyAllowed || betaAllows('webull')) && await history.betaMembership(ownerId) === 'active';
+                const managed = beta && (!legacyAllowed || betaAllows('webull')) && await history.betaMembership(ownerId) === 'active';
                 const brokers: SnapTradePilotBroker[] = [];
                 if (legacyAllowed || (managed && betaAllows('robinhood'))) brokers.push('robinhood');
                 if (managed && betaAllows('webull')) brokers.push('webull');
@@ -299,7 +298,7 @@ export function createRobinhoodPilotHandler(deps: PilotDependencies): (req: Requ
             return result === null ? unavailable() : json(result);
         } catch (error) {
             if (error instanceof RequestError || error instanceof OptionsImportError) return json({ error: error.message }, error.status);
-            return json({ error: 'The broker preview is temporarily unavailable. Try again.' }, 503);
+            return json({ error: 'Broker connections are temporarily unavailable. Try again.' }, 503);
         }
     };
 }

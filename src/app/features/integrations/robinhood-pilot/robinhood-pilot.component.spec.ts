@@ -44,7 +44,7 @@ afterEach(() => TestBed.resetTestingModule());
 describe('Options broker preview settings', () => {
     it('shows Webull US on the unlisted route and confirms its own consent', async () => {
         const { harness, invoke, root } = await setup({ phase: 'connect', termsVersion: 'webull-terms', accounts: [] }, webullPath);
-        expect(root.querySelector('h2')?.textContent).toContain('Webull US');
+        expect(root.querySelector('h2')?.textContent?.trim()).toBe('Webull US');
         expect(root.textContent).toContain('my Webull US options history');
         expect(invoke).toHaveBeenCalledExactlyOnceWith('robinhood-pilot', { body: { action: 'status', broker: 'webull' }, timeout: 25_000 });
         root.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();

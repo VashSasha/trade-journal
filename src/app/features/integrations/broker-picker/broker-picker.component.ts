@@ -16,8 +16,8 @@ export class BrokerPickerComponent {
     readonly groups = computed(() => {
         const options = OPTIONS_BROKERS.filter(broker => this.available().includes(broker.id));
         return [
-            { name: 'Futures', brokers: [TRADOVATE_BROKER], preview: false },
-            ...(options.length ? [{ name: 'Options', brokers: options, preview: true }] : []),
+            { name: 'Futures', brokers: [TRADOVATE_BROKER], readOnly: false },
+            ...(options.length ? [{ name: 'Options', brokers: options, readOnly: true }] : []),
         ];
     });
     readonly checking = signal(false);

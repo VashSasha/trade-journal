@@ -2,7 +2,7 @@
     <a [routerLink]="workspaceUrl" class="robinhood-pilot__back">Back to Connections</a>
     <header class="robinhood-pilot__header">
         <div>
-            <h2 id="robinhood-pilot-title">{{ brokerName }} preview</h2>
+            <h2 id="robinhood-pilot-title">{{ brokerName }}</h2>
             <p>Read-only options imports for statement reconciliation. Your journal and P&amp;L won’t change.</p>
         </div>
         <button type="button" class="btn-secondary" [disabled]="!!busy()" (click)="refresh()">Refresh status</button>

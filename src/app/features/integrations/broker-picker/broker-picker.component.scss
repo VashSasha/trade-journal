@@ -76,7 +76,7 @@
     }
 
     @media (max-width: 480px) {
-        &__group--preview &__tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
-        &__group--preview &__chevron { display: none; }
+        &__group--options &__tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
+        &__group--options &__chevron { display: none; }
     }
 }

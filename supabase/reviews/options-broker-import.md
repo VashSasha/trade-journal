@@ -60,6 +60,17 @@ Explicit deletion of an NVZN account queues deletion of its app-managed SnapTrad
 
 Set `SNAPTRADE_WEBULL_ENABLED=false` to pause Webull access, including its saved activity in the preview. This doesn't unlink Webull or delete saved data, and Robinhood remains available.
 
+### Work locally without moving the preview
+
+Deploy the updated `robinhood-pilot` function, then add `SNAPTRADE_BETA_EXTRA_ORIGINS=http://localhost:4200,http://127.0.0.1:4200` in Edge Function secrets. Keep `SNAPTRADE_BETA_ORIGIN` pointed at the release preview. The extra origins must be exact localhost URLs or owned Pages preview URLs. The public site, wildcard origins, and other projects are rejected. Sign in to the same eligible NVZN account; the existing link and saved records are shared with the release preview because both use the same Supabase and SnapTrade test configuration. Remove the extra origins to turn local access off without touching the preview.
+
+### Production launch requirements
+
+1. Complete the [SnapTrade Production Access Application and billing setup](https://docs.snaptrade.com/docs/commercial-api-key#go-to-production). Create an approved production Commercial API key and confirm access to Robinhood and Webull US. Store credentials only on the server.
+2. Keep production credentials and identities separate from test credentials. Do not replace `SNAPTRADE_CLIENT_ID` in place: existing encrypted records are bound to that key. [SnapTrade does not transfer test connections](https://snaptrade.com/faq). Testers must authorize a new live link; retain their saved records and reconcile any overlapping imports before merging history.
+3. Review SnapTrade’s [pre-launch checks](https://docs.snaptrade.com/docs/launch-guide), including polling limits, explicit read-only consent, reconnect, and unlink. Verify that account deletion queues removal of any provider credentials in both environments, and check the privacy notice covers the data transferred.
+4. Compare a live import with a broker statement for each broker. Verify duplicate prevention, reconnect and disconnect, and access denial for free users and other sites. Then explicitly opt the exact public domain into production through a release. The test allowlist must not be used to launch the public site.
+
 ## Statement check and rollout gate
 
 1. Choose a day covered by the provider sync date, using UTC for the comparison. Import it and compare the results with the options activity on the Robinhood statement: contract, side/type, exact quantity, unit price, recorded fee, currency and signed amount. The pilot shows up to 15 normalized records; the full set is in `broker_option_transactions` under the pilot owner. Treat unavailable fees and dates as unknown, not zero or a current timestamp.

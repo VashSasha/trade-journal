@@ -53,11 +53,18 @@ function commercialKey(env: (name: string) => string | undefined) {
 }
 
 export function createRobinhoodBetaAccess(env: (name: string) => string | undefined, withMember: WithRobinhoodMember, fetcher = fetch) {
-    const origin = env('SNAPTRADE_BETA_ORIGIN');
-    // Beta only on an owned Pages preview or localhost, not the public production origin.
-    if (env('SNAPTRADE_BETA_ENABLED') !== 'true' || !isAllowedAppOrigin(origin) || origin === env('APP_ORIGIN')) return null;
-    const host = new URL(origin).hostname;
-    if (host.endsWith('.pages.dev') && host.split('.').length !== 4) return null;
+    if (env('SNAPTRADE_BETA_ENABLED') !== 'true') return null;
+    const origins = new Set<string>();
+    // Keep the existing exact preview origin. Extra origins may only be local
+    // dev URLs or exact owned previews, never the public site or a wildcard.
+    const configured = [env('SNAPTRADE_BETA_ORIGIN') ?? '', ...(env('SNAPTRADE_BETA_EXTRA_ORIGINS') ?? '').split(',')];
+    for (const entry of configured) {
+        const origin = entry.trim();
+        if (!isAllowedAppOrigin(origin) || origin === env('APP_ORIGIN')) continue;
+        const host = new URL(origin).hostname;
+        if (!host.endsWith('.pages.dev') || host.split('.').length === 4) origins.add(origin);
+    }
+    if (!origins.size) return null;
     const key = commercialKey(env);
     const vault = createSnapTradeCredentialVault(env('SNAPTRADE_BETA_KEYRING'));
     if (!key || !vault) return null;
@@ -69,7 +76,7 @@ export function createRobinhoodBetaAccess(env: (name: string) => string | undefi
     const openEnrollment = env('SNAPTRADE_BETA_OPEN_ENROLLMENT') === 'true';
 
     return {
-        origin,
+        allowsOrigin: (origin: string) => origins.has(origin),
         supportsOwner,
         openEnrollment,
         async withSession<T>(ownerId: string, broker: SnapTradePilotBroker, work: (session: RobinhoodBetaSession) => Promise<T>, enroll = false) {
@@ -77,7 +84,7 @@ export function createRobinhoodBetaAccess(env: (name: string) => string | undefi
             return await withMember(ownerId, openEnrollment && enroll ? 'enroll' : 'session', async member => {
                 const userId = providerUserId(ownerId);
                 if (broker !== 'robinhood' && !member.state.broker_links) {
-                    throw new OptionsImportError('The broker preview is temporarily unavailable. Try again.', 503);
+                    throw new OptionsImportError('This broker connection is temporarily unavailable. Try again.', 503);
                 }
                 const link = () => broker === 'robinhood' ? member.state : member.state.broker_links[broker] ?? EMPTY_LINK;
                 const saveLink = (changes: Partial<BrokerLinkState>) => broker === 'robinhood' ? member.save(changes) :

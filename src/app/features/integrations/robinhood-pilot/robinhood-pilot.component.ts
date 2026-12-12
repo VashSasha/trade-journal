@@ -1,6 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { OPTIONS_BROKER_CATALOG } from '../broker-picker/broker-catalog';
 import { type PilotImport, type PilotStatus, RobinhoodPilotService } from './robinhood-pilot.service';
 
 @Component({
@@ -17,9 +18,10 @@ export class RobinhoodPilotComponent implements OnInit {
     private readonly document = inject(DOCUMENT);
     private readonly route = inject(ActivatedRoute);
     private readonly router = inject(Router);
+    private readonly broker = this.route.snapshot.data['optionsBroker'] === 'webull' ? 'webull' : 'robinhood';
 
     readonly workspaceUrl = '/account/integrations';
-    readonly brokerName = this.api.brokerName;
+    readonly brokerName = OPTIONS_BROKER_CATALOG[this.broker].name;
     readonly status = signal<PilotStatus | null>(null);
     readonly busy = signal<'status' | 'connect' | 'import' | 'disconnect' | null>(null);
     readonly error = signal<string | null>(null);
@@ -54,7 +56,7 @@ export class RobinhoodPilotComponent implements OnInit {
         const terms = this.status()?.termsVersion;
         if (!terms || !this.agreed()) return;
         await this.run('connect', async () => {
-            const url = await this.api.connect(terms);
+            const url = await this.api.connect(this.broker, terms);
             this.agreed.set(false);
             if (url) this.document.location.assign(url);
             else await this.loadStatus();
@@ -78,21 +80,21 @@ export class RobinhoodPilotComponent implements OnInit {
         if (!this.canImport()) return;
         await this.run('import', async () => {
             this.report.set(null);
-            this.report.set(await this.api.importWindow(this.selectedId(), this.startDate(), this.endDate()));
+            this.report.set(await this.api.importWindow(this.broker, this.selectedId(), this.startDate(), this.endDate()));
         });
     }
 
     async disconnect(): Promise<void> {
         if (!this.status()?.canDisconnect || !this.confirmDisconnect()) return;
         await this.run('disconnect', async () => {
-            this.status.set(await this.api.disconnect());
+            this.status.set(await this.api.disconnect(this.broker));
             this.confirmDisconnect.set(false);
             this.select('');
         });
     }
 
     private async loadStatus(): Promise<void> {
-        const status = await this.api.status();
+        const status = await this.api.status(this.broker);
         const previous = this.account();
         const keep = status.accounts.find(account => account.id === this.selectedId());
         this.confirmDisconnect.set(false);
@@ -107,7 +109,7 @@ export class RobinhoodPilotComponent implements OnInit {
         try { await callback(); }
         catch (err) {
             if (action === 'status') { this.status.set(null); this.select(''); this.agreed.set(false); }
-            this.error.set(err instanceof Error ? err.message : `The ${this.brokerName} preview is unavailable.`);
+            this.error.set(err instanceof Error ? err.message : `Couldn’t check your ${this.brokerName} connection.`);
         }
         finally { this.busy.set(null); }
     }

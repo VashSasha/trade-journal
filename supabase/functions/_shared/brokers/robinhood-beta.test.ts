@@ -48,13 +48,14 @@ Deno.test('vault authenticates the owner and client, uses a fresh nonce, and rea
     assert.match(await rotated.seal(opened.value, owners[0], clientId), /^v1\.b\./);
 });
 
-function setup(options: { registrationFails?: boolean; deletionFails?: boolean; openEnrollment?: boolean; uninvited?: boolean; webullEnabled?: boolean } = {}) {
+function setup(options: { registrationFails?: boolean; deletionFails?: boolean; openEnrollment?: boolean; uninvited?: boolean; webullEnabled?: boolean; extraOrigins?: string } = {}) {
     const config: Record<string, string> = {
         SNAPTRADE_BETA_ENABLED: 'true', SNAPTRADE_BETA_ORIGIN: origin, SNAPTRADE_BETA_KEYRING: keyRing,
         SNAPTRADE_PILOT_OWNER_ID: outsider, SNAPTRADE_CLIENT_ID: clientId, SNAPTRADE_CONSUMER_KEY: 'fixture-key',
         APP_ORIGIN: 'https://nvzn-journal.com',
         SNAPTRADE_BETA_OPEN_ENROLLMENT: String(options.openEnrollment ?? false),
         SNAPTRADE_WEBULL_ENABLED: String(options.webullEnabled ?? false),
+        SNAPTRADE_BETA_EXTRA_ORIGINS: options.extraOrigins ?? '',
     };
     const env = (name: string) => config[name];
     const members = new Map([[account.userId, newMember()], [otherOwner, newMember()], [outsider, newMember()]]);
@@ -68,6 +69,7 @@ function setup(options: { registrationFails?: boolean; deletionFails?: boolean; 
     const consentKey = (owner: string, version: string) => `${owner}/${version}`;
     const staged: { owner: string; broker: SnapTradePilotBroker; count: number }[] = [];
     const calls: string[] = [];
+    const portalRedirects: string[] = [];
     const withMember: WithRobinhoodMember = async (owner, operation, work) => {
         if (!members.has(owner) && operation !== 'session') {
             members.set(owner, { ...newMember(), erasure_pending: operation === 'erase' });
@@ -115,7 +117,8 @@ function setup(options: { registrationFails?: boolean; deletionFails?: boolean; 
         if (path === '/snapTrade/login') {
             assert.equal(body.connectionType, 'read');
             assert.ok(body.broker === 'WEBULL' || body.broker === 'ROBINHOOD');
-            assert.equal(body.customRedirect, `${origin}${body.broker === 'WEBULL' ? '/account/integrations/webull' : PILOT_ROUTE}`);
+            assert.equal(new URL(body.customRedirect).pathname, body.broker === 'WEBULL' ? '/account/integrations/webull' : PILOT_ROUTE);
+            portalRedirects.push(body.customRedirect);
             assert.equal(body.reconnect, body.broker === 'WEBULL' && webull?.disabled ? webull.id : undefined);
             return Response.json({ redirectURI: 'https://app.snaptrade.com/snapTrade/redeemToken?token=fixture' });
         }
@@ -159,7 +162,7 @@ function setup(options: { registrationFails?: boolean; deletionFails?: boolean; 
         now: () => new Date('2026-12-03T00:00:00Z'),
     });
     return {
-        env, config, withMember, fetcher, calls, members, staged, links, webullLinks, providerId, plans, paused,
+        env, config, withMember, fetcher, calls, portalRedirects, members, staged, links, webullLinks, providerId, plans, paused,
         setUnlinkFailure: (value: boolean) => { unlinkFails = value; },
         call: (body: unknown, token = 'first', requestOrigin = origin) => handler(new Request('https://test.invalid/robinhood-pilot', {
             method: 'POST', headers: { Authorization: `Bearer ${token}`, Origin: requestOrigin, 'Content-Type': 'application/json' },
@@ -167,6 +170,28 @@ function setup(options: { registrationFails?: boolean; deletionFails?: boolean; 
         })),
     };
 }
+
+Deno.test('extra local origins reuse beta connections without opening production or redirecting to another site', async () => {
+    const local = ['http://localhost:4200', 'http://127.0.0.1:4200'];
+    const wrong = ['https://nvzn-journal.com', 'http://localhost:4201', 'https://trade-journal-2go.pages.dev', 'https://outside.example'];
+    const { call, calls, portalRedirects, plans } = setup({
+        webullEnabled: true, openEnrollment: true, extraOrigins: [...local, ...wrong, '*'].join(', '),
+    });
+    for (const site of wrong.concat('https://other.trade-journal-2go.pages.dev')) {
+        assert.equal((await call({ action: 'available-brokers' }, 'first', site)).status, 404);
+        assert.equal((await call(webullConnect, 'first', site)).status, 404);
+    }
+    plans.set(account.userId, 'free');
+    assert.equal((await call(webullConnect, 'first', local[0])).status, 403);
+    assert.equal(calls.length, 0);
+    plans.set(account.userId, 'premium');
+    for (const site of [origin, ...local]) {
+        assert.deepEqual(await (await call({ action: 'available-brokers' }, 'first', site)).json(), ['robinhood', 'webull']);
+        assert.equal((await call(webullConnect, 'first', site)).status, 200);
+    }
+    assert.deepEqual(portalRedirects, [origin, ...local].map(site => `${site}/account/integrations/webull`));
+    assert.equal(calls.filter(value => value.startsWith('POST /snapTrade/registerUser')).length, 1);
+});
 
 Deno.test('unlisted enrollment requires a broker plan and consent, and does not change the preview origin', async () => {
     const { call, calls, members, plans, paused } = setup({ openEnrollment: true, uninvited: true });

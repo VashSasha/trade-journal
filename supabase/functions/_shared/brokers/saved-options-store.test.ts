@@ -53,7 +53,7 @@ Deno.test('saved options actions require the beta invite and never touch provide
     const accessed: string[] = [];
     const handler = createRobinhoodPilotHandler({
         pilot: { ownerId: owner, origin: 'http://localhost:4200', provider },
-        beta: { origin, openEnrollment: true, supportsOwner: (id, broker) => broker === 'webull' || id !== owner,
+        beta: { allowsOrigin: candidate => candidate === origin, openEnrollment: true, supportsOwner: (id, broker) => broker === 'webull' || id !== owner,
             withSession: () => Promise.reject(new Error('Unexpected member lock')) },
         history: {
             betaMembership: id => Promise.resolve(id === other ? 'active' : 'new'),

@@ -7,10 +7,10 @@
     </header>
     <div class="broker-picker__groups" [class.broker-picker__groups--split]="groups().length > 1">
         @for (group of groups(); track group.name) {
-            <div class="broker-picker__group" [class.broker-picker__group--preview]="group.preview">
+            <div class="broker-picker__group" [class.broker-picker__group--options]="group.readOnly">
                 <div class="broker-picker__group-head">
                     <h3>{{ group.name }}</h3>
-                    @if (group.preview) { <span>Preview</span> }
+                    @if (group.readOnly) { <span>Read-only</span> }
                 </div>
                 <div class="broker-picker__tiles">
                     @for (broker of group.brokers; track broker.id) {
@@ -28,6 +28,6 @@
         }
     </div>
     @if (unavailable()) {
-        <div class="broker-picker__notice" role="status">Options preview couldn’t load. <button type="button" (click)="loadOptions()">Retry</button></div>
+        <div class="broker-picker__notice" role="status">Couldn’t load options brokers. <button type="button" (click)="loadOptions()">Retry</button></div>
     }
 </section>

@@ -1,0 +1,134 @@
+import { Component, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AccessPolicyService } from '../../../core/services/access-policy.service';
+import { SupabaseService } from '../../../core/services/supabase.service';
+import type { UserOperation } from '../../../core/services/user-session.service';
+import { OptionsActivityService } from '../../options-activity/options-activity.service';
+import type { OptionsBrokerId } from '../broker-picker/broker-catalog';
+import { TradovateSettingsComponent } from '../components/tradovate-settings/tradovate-settings.component';
+import { ImportTradesComponent } from '../import-trades/import-trades.component';
+import { RobinhoodPilotComponent } from '../robinhood-pilot/robinhood-pilot.component';
+import type { PilotStatus } from '../robinhood-pilot/robinhood-pilot.service';
+import { SettingsPageComponent } from './settings-page.component';
+
+@Component({ selector: 'app-tradovate-settings', standalone: true, template: '<h2>Connections</h2><p>Tradovate fixture</p>' })
+class TradovateSettingsStub {}
+@Component({ selector: 'app-import-trades', standalone: true, template: '' })
+class ImportTradesStub {}
+
+const integrations = 'account/integrations';
+const connected: PilotStatus = { phase: 'connected', termsVersion: 'test', accounts: [] };
+type StatusResult = { data: PilotStatus | null; error: object | null };
+const ok = (data: PilotStatus) => ({ data, error: null });
+
+function setup(
+    readStatus: (broker: OptionsBrokerId) => StatusResult | Promise<StatusResult>,
+    available: OptionsBrokerId[] = ['robinhood', 'webull'],
+) {
+    const owner = signal('trader');
+    const session = new AbortController();
+    const invoke = vi.fn(async (name: string, options: { body: { action: string; broker?: OptionsBrokerId }; signal?: AbortSignal }) => {
+        expect(name).toBe('robinhood-pilot');
+        expect(options.body.action).toBe('status');
+        return await readStatus(options.body.broker ?? 'robinhood');
+    });
+    TestBed.configureTestingModule({ providers: [
+        provideRouter([
+            { path: integrations, component: SettingsPageComponent },
+            { path: `${integrations}/robinhood`, component: RobinhoodPilotComponent },
+            { path: `${integrations}/webull`, component: RobinhoodPilotComponent, data: { optionsBroker: 'webull' } },
+        ]),
+        { provide: AccessPolicyService, useValue: {
+            capture: () => ({ userId: owner(), signal: session.signal }),
+            isCurrent: (scope: UserOperation) => scope.userId === owner() && !scope.signal.aborted,
+        } },
+        { provide: OptionsActivityService, useValue: { allowed: () => true, availableBrokers: async () => available } },
+        { provide: SupabaseService, useValue: { client: { functions: { invoke } } } },
+    ] });
+    TestBed.overrideComponent(SettingsPageComponent, {
+        remove: { imports: [TradovateSettingsComponent, ImportTradesComponent] },
+        add: { imports: [TradovateSettingsStub, ImportTradesStub] },
+    });
+    return { invoke, switchSession: () => { owner.set('next-trader'); session.abort(); } };
+}
+
+const manage = (harness: RouterTestingHarness, name: string) => harness.routeNativeElement?.querySelector<HTMLAnchorElement>(`a[aria-label="Manage ${name}"]`);
+
+afterEach(() => TestBed.resetTestingModule());
+
+describe('broker connections overview', () => {
+    it('shows both linked brokers on return to Connections, even before any account history is available', async () => {
+        const { invoke } = setup(() => ok(connected));
+        const harness = await RouterTestingHarness.create(`/${integrations}/robinhood`);
+        harness.routeNativeElement!.querySelector<HTMLAnchorElement>('a')!.click();
+        await vi.waitFor(() => {
+            harness.detectChanges();
+            expect(manage(harness, 'Robinhood')?.getAttribute('href')).toBe(`/${integrations}/robinhood`);
+            expect(manage(harness, 'Webull US')?.getAttribute('href')).toBe(`/${integrations}/webull`);
+        });
+        expect(harness.routeNativeElement?.textContent).toContain('Tradovate fixture');
+        expect(harness.routeNativeElement?.textContent).toContain('Waiting for accounts');
+        expect(invoke.mock.calls.map(([, { body }]) => body)).toEqual([
+            { action: 'status' }, { action: 'status' }, { action: 'status', broker: 'webull' },
+        ]);
+    });
+
+    it('keeps reconnect links visible but skips brokers that were never linked', async () => {
+        setup(broker => ok({ ...connected, phase: broker === 'robinhood' ? 'reconnect' : 'connect' }));
+        const harness = await RouterTestingHarness.create(`/${integrations}`);
+        await vi.waitFor(() => {
+            harness.detectChanges();
+            expect(harness.routeNativeElement?.textContent).toContain('Reconnect needed');
+        });
+        expect(manage(harness, 'Robinhood')).not.toBeNull();
+        expect(manage(harness, 'Webull US')).toBeNull();
+    });
+
+    it('keeps successful results when another broker fails and allows a retry', async () => {
+        let webullAvailable = false;
+        setup(broker => broker === 'webull' && !webullAvailable
+            ? { data: null, error: { message: 'preview unavailable' } } : ok(connected));
+        const harness = await RouterTestingHarness.create(`/${integrations}`);
+        await vi.waitFor(() => {
+            harness.detectChanges();
+            expect(harness.routeNativeElement?.textContent).toContain('Some connections couldn’t be checked.');
+        });
+        expect(manage(harness, 'Robinhood')).not.toBeNull();
+        expect(manage(harness, 'Webull US')).toBeNull();
+        webullAvailable = true;
+        harness.routeNativeElement!.querySelector<HTMLButtonElement>('.options-connections__notice button')!.click();
+        await vi.waitFor(() => {
+            harness.detectChanges();
+            expect(manage(harness, 'Webull US')).not.toBeNull();
+            expect(harness.routeNativeElement?.textContent).not.toContain('Some connections couldn’t be checked.');
+        });
+    });
+
+    it('never checks a broker outside the configured preview', async () => {
+        const { invoke } = setup(() => ok(connected), []);
+        const harness = await RouterTestingHarness.create(`/${integrations}`);
+        await harness.fixture.whenStable();
+        expect(invoke).not.toHaveBeenCalled();
+        expect(harness.routeNativeElement?.querySelector('.options-connections')).toBeNull();
+    });
+
+    it('checks brokers sequentially and ignores results from a previous session', async () => {
+        let finish!: (result: StatusResult) => void;
+        const pending = new Promise<StatusResult>(resolve => { finish = resolve; });
+        const { invoke, switchSession } = setup(() => pending);
+        const harness = await RouterTestingHarness.create(`/${integrations}`);
+        await vi.waitFor(() => expect(invoke).toHaveBeenCalledOnce());
+        switchSession();
+        expect(invoke.mock.calls[0][1].signal?.aborted).toBe(true);
+        finish(ok(connected));
+        await vi.waitFor(() => {
+            harness.detectChanges();
+            expect(harness.routeNativeElement?.textContent).not.toContain('Checking options connections…');
+        });
+        expect(invoke).toHaveBeenCalledTimes(1);
+        expect(manage(harness, 'Robinhood')).toBeNull();
+    });
+});

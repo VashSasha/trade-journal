@@ -34,6 +34,8 @@ describe('broker picker', () => {
         const root = fixture.nativeElement as HTMLElement;
         const selected = vi.fn(); fixture.componentInstance.brokerSelected.subscribe(selected);
         expect([...root.querySelectorAll('h3')].map(h => h.textContent)).toEqual(['Futures', 'Options']);
+        expect(root.querySelector('.broker-picker__group--options .broker-picker__group-head span')?.textContent).toBe('Read-only');
+        expect(root.textContent).not.toContain('Preview');
         expect(root.querySelector('[aria-label="Connect Robinhood"]')).toBeNull();
         root.querySelector<HTMLButtonElement>('[aria-label="Connect Webull US"]')!.click();
         expect(selected).toHaveBeenCalledExactlyOnceWith('webull');

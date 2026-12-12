@@ -1,0 +1,36 @@
+@if (view(); as result) {
+    @if (result.rows.length || result.incomplete) {
+        <section class="options-connections" aria-labelledby="options-connections-title" [attr.aria-busy]="loading()">
+            <h3 id="options-connections-title" class="options-connections__title">Options connections</h3>
+            @if (result.rows.length) {
+                <ul class="options-connections__list">
+                    @for (connection of result.rows; track connection.broker.id) {
+                        <li class="options-connections__row">
+                            <img [src]="connection.broker.logo" alt="" width="28" height="28" />
+                            <div class="options-connections__identity">
+                                <strong>{{ connection.broker.name }}</strong>
+                                <div class="options-connections__status">
+                                    <span [class.options-connections__status--connected]="connection.phase === 'connected'">{{ labels[connection.phase] }}</span>
+                                    @if (connection.phase === 'connected') {
+                                        <span>{{ connection.accountCount ? connection.accountCount + (connection.accountCount === 1 ? ' account' : ' accounts') : 'Waiting for accounts' }}</span>
+                                    }
+                                </div>
+                            </div>
+                            <a class="btn-secondary options-connections__manage"
+                               [routerLink]="['/account/integrations', connection.broker.id]"
+                               [attr.aria-label]="'Manage ' + connection.broker.name">Manage</a>
+                        </li>
+                    }
+                </ul>
+            }
+            @if (result.incomplete) {
+                <div class="options-connections__notice">
+                    <span role="status">Some connections couldn’t be checked.</span>
+                    <button type="button" class="btn-secondary" [disabled]="loading()" (click)="refresh()">{{ loading() ? 'Checking…' : 'Retry' }}</button>
+                </div>
+            }
+        </section>
+    }
+} @else if (loading()) {
+    <p class="options-connections__notice" role="status">Checking options connections…</p>
+}
