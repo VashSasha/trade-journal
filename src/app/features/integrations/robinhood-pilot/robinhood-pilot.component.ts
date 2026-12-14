@@ -7,7 +7,6 @@ import { type PilotImport, type PilotStatus, RobinhoodPilotService } from './rob
 @Component({
     selector: 'app-robinhood-pilot',
     standalone: true,
-    providers: [RobinhoodPilotService],
     imports: [RouterLink],
     templateUrl: './robinhood-pilot.component.html',
     styleUrl: './robinhood-pilot.component.scss',
