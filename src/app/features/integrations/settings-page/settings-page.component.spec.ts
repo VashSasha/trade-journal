@@ -29,11 +29,22 @@ const ok = (data: PilotStatus) => ({ data, error: null });
 function setup(
     readStatus: (broker: OptionsBrokerId, action: string) => StatusResult | Promise<StatusResult>,
     available: OptionsBrokerId[] = ['robinhood', 'webull'],
+    canDiscover = true,
+    overviewError: () => Response | undefined = () => undefined,
 ) {
     const owner = signal('trader');
     let session = new AbortController();
     const invoke = vi.fn(async (name: string, options: { body: { action: string; broker?: OptionsBrokerId }; signal?: AbortSignal }) => {
         expect(name).toBe('robinhood-pilot');
+        if (options.body.action === 'connection-overview') {
+            const error = overviewError();
+            if (error) return { data: null, error: { context: error } };
+            const data = await Promise.all(available.map(async broker => {
+                const { data: status } = await readStatus(broker, 'status');
+                return { broker, phase: status?.phase ?? null, accountCount: status?.accounts.length ?? 0 };
+            }));
+            return { data, error: null };
+        }
         return await readStatus(options.body.broker ?? 'robinhood', options.body.action);
     });
     TestBed.configureTestingModule({ providers: [
@@ -47,7 +58,7 @@ function setup(
             capture: () => ({ userId: owner(), signal: session.signal }),
             isCurrent: (scope: UserOperation) => scope.userId === owner() && !scope.signal.aborted,
         } },
-        { provide: OptionsActivityService, useValue: { allowed: () => true, availableBrokers: async () => available } },
+        { provide: OptionsActivityService, useValue: { allowed: () => true, canDiscoverBrokers: () => canDiscover } },
         { provide: SupabaseService, useValue: { client: { functions: { invoke } } } },
     ] });
     TestBed.overrideComponent(SettingsPageComponent, {
@@ -74,8 +85,26 @@ describe('broker connections overview', () => {
         expect(harness.routeNativeElement?.textContent).toContain('Tradovate fixture');
         expect(harness.routeNativeElement?.textContent).toContain('Waiting for accounts');
         expect(invoke.mock.calls.map(([, { body }]) => body)).toEqual([
-            { action: 'status' }, { action: 'status', broker: 'webull' },
+            { action: 'status' }, { action: 'connection-overview' },
         ]);
+    });
+
+    it('keeps the section visible from the first check through a confirmed empty state', async () => {
+        let finish!: (result: StatusResult) => void;
+        const read = new Promise<StatusResult>(resolve => { finish = resolve; });
+        const { invoke } = setup(broker => broker === 'webull' ? read : ok({ ...connected, phase: 'connect' }));
+        const harness = await RouterTestingHarness.create(`/${integrations}`);
+        const section = harness.routeNativeElement?.querySelector('.options-connections');
+        expect(section?.querySelector('h3')?.textContent).toBe('Options connections');
+        expect(section?.textContent).toContain('Checking options connections…');
+        expect(section?.textContent).not.toContain('No options brokers connected');
+        expect(invoke.mock.calls.map(([, { body }]) => body)).toEqual([{ action: 'connection-overview' }]);
+        finish(ok({ ...connected, phase: 'connect' }));
+        await TestBed.inject(RobinhoodPilotService).loadConnections();
+        harness.detectChanges();
+        expect(harness.routeNativeElement?.querySelector('.options-connections')).toBe(section);
+        expect(section?.getAttribute('aria-busy')).toBe('false');
+        expect(section?.textContent).toContain('No options brokers connected');
     });
 
     it('reuses fresh summaries, then keeps them visible while coalescing a stale refresh', async () => {
@@ -145,11 +174,12 @@ describe('broker connections overview', () => {
         await harness.navigateByUrl(`/${integrations}`);
         const refresh = service.loadConnections();
         expect(harness.routeNativeElement?.textContent).toContain('Disconnecting');
-        expect(invoke.mock.calls.at(-1)?.[1].body.action).toBe('status');
+        expect(invoke.mock.calls.at(-1)?.[1].body.action).toBe('connection-overview');
         finish(ok({ ...connected, phase: 'connect' }));
         await refresh;
         harness.detectChanges();
         expect(manage(harness, 'Webull US')).toBeNull();
+        expect(harness.routeNativeElement?.textContent).toContain('No options brokers connected');
     });
 
     it('keeps reconnect links visible but skips brokers that were never linked', async () => {
@@ -165,7 +195,7 @@ describe('broker connections overview', () => {
 
     it('keeps successful results when another broker fails and allows a retry', async () => {
         let webullAvailable = false;
-        setup(broker => broker === 'webull' && !webullAvailable
+        const { invoke } = setup(broker => broker === 'webull' && !webullAvailable
             ? { data: null, error: { message: 'preview unavailable' } } : ok(connected));
         const harness = await RouterTestingHarness.create(`/${integrations}`);
         await vi.waitFor(() => {
@@ -174,6 +204,9 @@ describe('broker connections overview', () => {
         });
         expect(manage(harness, 'Robinhood')).not.toBeNull();
         expect(manage(harness, 'Webull US')).toBeNull();
+        await harness.navigateByUrl('/other');
+        await harness.navigateByUrl(`/${integrations}`);
+        expect(invoke).toHaveBeenCalledOnce();
         webullAvailable = true;
         harness.routeNativeElement!.querySelector<HTMLButtonElement>('.options-connections__notice button')!.click();
         await vi.waitFor(() => {
@@ -181,17 +214,43 @@ describe('broker connections overview', () => {
             expect(manage(harness, 'Webull US')).not.toBeNull();
             expect(harness.routeNativeElement?.textContent).not.toContain('Some connections couldn’t be checked.');
         });
+        expect(invoke).toHaveBeenCalledTimes(2);
     });
 
-    it('never checks a broker outside the configured preview', async () => {
-        const { invoke } = setup(() => ok(connected), []);
+    it('makes no discovery request outside preview hosts', async () => {
+        const { invoke } = setup(() => ok(connected), [], false);
         const harness = await RouterTestingHarness.create(`/${integrations}`);
         await harness.fixture.whenStable();
         expect(invoke).not.toHaveBeenCalled();
         expect(harness.routeNativeElement?.querySelector('.options-connections')).toBeNull();
     });
 
-    it('checks brokers sequentially and ignores results from a previous session', async () => {
+    it('hides the section only after confirming no eligible brokers', async () => {
+        const { invoke } = setup(() => ok(connected), []);
+        const harness = await RouterTestingHarness.create(`/${integrations}`);
+        await TestBed.inject(RobinhoodPilotService).loadConnections();
+        harness.detectChanges();
+        expect(invoke).toHaveBeenCalledOnce();
+        expect(harness.routeNativeElement?.querySelector('.options-connections')).toBeNull();
+    });
+
+    it.each([401, 403])('clears stale connections when status returns %i', async status => {
+        let denied = false;
+        setup(() => ok(connected), ['webull'], true, () => denied ? new Response(null, { status }) : undefined);
+        const harness = await RouterTestingHarness.create(`/${integrations}`);
+        const api = TestBed.inject(RobinhoodPilotService);
+        await api.loadConnections();
+        harness.detectChanges();
+        expect(manage(harness, 'Webull US')).not.toBeNull();
+        denied = true;
+        await api.loadConnections(true);
+        harness.detectChanges();
+        expect(manage(harness, 'Webull US')).toBeNull();
+        expect(harness.routeNativeElement?.textContent).toContain('Couldn’t check your options connections.');
+        expect(harness.routeNativeElement?.textContent).not.toContain('No options brokers connected');
+    });
+
+    it('aborts and ignores overview results from a previous session', async () => {
         let finish!: (result: StatusResult) => void;
         const pending = new Promise<StatusResult>(resolve => { finish = resolve; });
         const { invoke, switchSession } = setup(() => pending);

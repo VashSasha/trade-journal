@@ -69,8 +69,10 @@ function setup(options: { registrationFails?: boolean; deletionFails?: boolean; 
     const consentKey = (owner: string, version: string) => `${owner}/${version}`;
     const staged: { owner: string; broker: SnapTradePilotBroker; count: number }[] = [];
     const calls: string[] = [];
+    const leases: string[] = [];
     const portalRedirects: string[] = [];
     const withMember: WithRobinhoodMember = async (owner, operation, work) => {
+        leases.push(`${operation}/${owner}`);
         if (!members.has(owner) && operation !== 'session') {
             members.set(owner, { ...newMember(), erasure_pending: operation === 'erase' });
         }
@@ -81,6 +83,7 @@ function setup(options: { registrationFails?: boolean; deletionFails?: boolean; 
     };
     const providerId = (owner: string) => `nvzn-robinhood-beta-${owner}`;
     let unlinkFails = false;
+    let accountsUnavailable = false;
     const fetcher: typeof fetch = async (input, init) => {
         const url = new URL(String(input));
         const path = url.pathname.replace('/api/v1', '');
@@ -127,7 +130,7 @@ function setup(options: { registrationFails?: boolean; deletionFails?: boolean; 
             id, connection_id, kind: 'investment', is_paper: false,
             sync_status: { transactions: { initial_sync_completed: true, last_successful_sync: window.endDate } },
         });
-        if (path === '/accounts/all') return Response.json({ results: [
+        if (path === '/accounts/all') return accountsUnavailable ? new Response(null, { status: 503 }) : Response.json({ results: [
             ...(connection ? [investment(accountId, connection)] : []),
             ...(webull ? [investment(webullAccount, webull.id)] : []),
         ] });
@@ -162,14 +165,66 @@ function setup(options: { registrationFails?: boolean; deletionFails?: boolean; 
         now: () => new Date('2026-12-03T00:00:00Z'),
     });
     return {
-        env, config, withMember, fetcher, calls, portalRedirects, members, staged, links, webullLinks, providerId, plans, paused,
+        env, config, withMember, fetcher, calls, leases, portalRedirects, members, staged, links, webullLinks, providerId, plans, paused,
         setUnlinkFailure: (value: boolean) => { unlinkFails = value; },
+        makeAccountsUnavailable: () => { accountsUnavailable = true; },
         call: (body: unknown, token = 'first', requestOrigin = origin) => handler(new Request('https://test.invalid/robinhood-pilot', {
             method: 'POST', headers: { Authorization: `Bearer ${token}`, Origin: requestOrigin, 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
         })),
     };
 }
+
+Deno.test('overview uses one owner-scoped lease and shares only that identity’s provider lists', async () => {
+    const { call, calls, leases, links, webullLinks, providerId, makeAccountsUnavailable } = setup({ webullEnabled: true });
+    const overview = { action: 'connection-overview' };
+    assert.equal((await call(connect)).status, 200);
+    assert.equal((await call(webullConnect)).status, 200);
+    const vendorId = providerId(account.userId);
+    links.set(vendorId, firstLink);
+    webullLinks.set(vendorId, { id: webullLink, slug: 'WEBULL', type: 'read' });
+    const start = calls.length;
+    const leaseStart = leases.length;
+    const response = await call(overview);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), [
+        { broker: 'robinhood', phase: 'connected', accountCount: 1 },
+        { broker: 'webull', phase: 'connected', accountCount: 1 },
+    ]);
+    assert.deepEqual(calls.slice(start), [`GET /authorizations ${vendorId}`, `GET /accounts/all ${vendorId}`]);
+    assert.deepEqual(leases.slice(leaseStart), [`session/${account.userId}`]);
+
+    assert.deepEqual(await (await call(overview, 'second')).json(), [
+        { broker: 'robinhood', phase: 'connect', accountCount: 0 },
+        { broker: 'webull', phase: 'connect', accountCount: 0 },
+    ]);
+    assert.equal(calls.length, start + 2);
+
+    webullLinks.set(vendorId, { id: webullLink, slug: 'WEBULL', type: 'read', disabled: true });
+    makeAccountsUnavailable();
+    assert.deepEqual(await (await call(overview)).json(), [
+        { broker: 'robinhood', phase: null, accountCount: 0 },
+        { broker: 'webull', phase: 'reconnect', accountCount: 0 },
+    ]);
+    assert.deepEqual(calls.slice(start + 2), [`GET /authorizations ${vendorId}`, `GET /accounts/all ${vendorId}`]);
+});
+
+Deno.test('overview preserves the plan and preview gates and never enrolls an eligible new user', async () => {
+    const { call, calls, leases, plans, members } = setup({ webullEnabled: true, openEnrollment: true, uninvited: true });
+    const overview = { action: 'connection-overview' };
+    assert.equal((await call(overview, 'second', 'https://nvzn-journal.com')).status, 404);
+    assert.equal((await call(overview, 'anonymous')).status, 401);
+    plans.set(otherOwner, 'free');
+    assert.equal((await call(overview, 'second')).status, 403);
+    plans.set(otherOwner, 'premium');
+    assert.deepEqual(await (await call(overview, 'second')).json(), [
+        { broker: 'robinhood', phase: 'connect', accountCount: 0 },
+        { broker: 'webull', phase: 'connect', accountCount: 0 },
+    ]);
+    assert.equal(members.has(otherOwner), false);
+    assert.deepEqual(leases, []);
+    assert.deepEqual(calls, []);
+});
 
 Deno.test('extra local origins reuse beta connections without opening production or redirecting to another site', async () => {
     const local = ['http://localhost:4200', 'http://127.0.0.1:4200'];

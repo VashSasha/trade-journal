@@ -47,7 +47,9 @@ interface PilotDependencies {
     now?: () => Date;
 }
 
-async function connections(provider: SnapTradePilotClient, broker: SnapTradePilotBroker) {
+type AccountLists = Pick<SnapTradePilotClient, 'listConnections' | 'listAccounts'>;
+
+async function connections(provider: AccountLists, broker: SnapTradePilotBroker) {
     const raw = await provider.listConnections();
     if (!Array.isArray(raw)) throw new OptionsImportError('SnapTrade returned an invalid connection list.', 502);
     const active = new Set<string>();
@@ -75,7 +77,7 @@ async function connections(provider: SnapTradePilotClient, broker: SnapTradePilo
     return { active, disabled, otherAccess, otherBroker };
 }
 
-async function accounts(provider: SnapTradePilotClient, active: ReadonlySet<string>, broker: SnapTradePilotBroker) {
+async function accounts(provider: AccountLists, active: ReadonlySet<string>, broker: SnapTradePilotBroker) {
     if (!active.size) return [];
     const raw = record(await provider.listAccounts())?.results;
     if (!Array.isArray(raw)) throw new OptionsImportError('SnapTrade returned an invalid account list.', 502);
@@ -108,7 +110,80 @@ function keysAre(body: Json, ...keys: string[]): boolean {
     return Object.keys(body).length === keys.length && keys.every(key => Object.hasOwn(body, key));
 }
 
-const connectStatus = (broker: SnapTradePilotBroker) => ({ phase: 'connect', termsVersion: SNAPTRADE_PILOTS[broker].termsVersion, accounts: [] });
+const connectStatus = (broker: SnapTradePilotBroker) => ({ phase: 'connect' as const, termsVersion: SNAPTRADE_PILOTS[broker].termsVersion, accounts: [] });
+const requireReview = (name: string) => new OptionsImportError(`Only one read-only ${name} connection can be linked. Contact support to review this account.`, 409);
+const invalidManagedLinks = (links: Awaited<ReturnType<typeof connections>>) => links.otherAccess || links.otherBroker || links.active.size + links.disabled.size > 1;
+
+async function readStatus(deps: PilotDependencies, ownerId: string, broker: SnapTradePilotBroker,
+    getProvider: () => Promise<AccountLists | null>, session?: RobinhoodBetaSession) {
+    const status = connectStatus(broker);
+    if (!await deps.hasConsent(ownerId, status.termsVersion)) return status;
+    const provider = await getProvider();
+    if (!provider) return status;
+    const links = await connections(provider, broker);
+    if (session && invalidManagedLinks(links)) throw requireReview(OPTIONS_BROKERS[broker].name);
+    if (session?.pendingConnectionId) {
+        if (links.active.has(session.pendingConnectionId) || links.disabled.has(session.pendingConnectionId)) {
+            return { ...status, phase: 'disconnecting' as const, canDisconnect: !session.disconnectQueued };
+        }
+        await session.completeDisconnect();
+    }
+    if (!links.active.size) return {
+        ...status, phase: links.disabled.size ? 'reconnect' as const : 'connect' as const,
+        ...(session && { canDisconnect: links.disabled.size > 0 }),
+    };
+    return {
+        ...status, phase: 'connected' as const, ...(session && { canDisconnect: true }),
+        accounts: (await accounts(provider, links.active, broker)).map(({ connectionId: _connectionId, ...account }) => account),
+    };
+}
+
+// Reuse provider snapshots only inside one overview request for one verified identity.
+// Import and Manage still validate against fresh data. Never share legacy and managed lists.
+function memoizeAccountLists(provider: AccountLists): AccountLists {
+    let links: Promise<unknown> | undefined;
+    let accountList: Promise<unknown> | undefined;
+    return {
+        listConnections: () => links ??= provider.listConnections(),
+        listAccounts: () => accountList ??= provider.listAccounts(),
+    };
+}
+
+async function connectionOverview(deps: PilotDependencies, ownerId: string, available: SnapTradePilotBroker[],
+    legacy: SnapTradePilotClient | null, beta: PilotDependencies['beta'], newMember: boolean) {
+    const unchecked = (broker: SnapTradePilotBroker) => ({ broker, phase: null, accountCount: 0 });
+    const summarize = async (broker: SnapTradePilotBroker, getProvider: () => Promise<AccountLists | null>, session?: RobinhoodBetaSession) => {
+        try {
+            const status = await readStatus(deps, ownerId, broker, getProvider, session);
+            return { broker, phase: status.phase, accountCount: status.accounts.length };
+        } catch {
+            return unchecked(broker);
+        }
+    };
+    const rows = [];
+    if (legacy) rows.push(await summarize('robinhood', () => Promise.resolve(legacy)));
+    const managed = available.filter(broker => !legacy || broker !== 'robinhood');
+    if (!beta || !managed.length) return rows;
+    if (newMember) return [...rows, ...managed.map(broker => ({ broker, phase: 'connect' as const, accountCount: 0 }))];
+    try {
+        const statuses = await beta.withStatusSessions(ownerId, managed, async sessionFor => {
+            let sharedLists: AccountLists | undefined;
+            const summaries = [];
+            for (const broker of managed) {
+                const session = sessionFor(broker);
+                summaries.push(await summarize(broker, async () => {
+                    if (sharedLists) return sharedLists;
+                    const provider = await session.provider(false);
+                    return provider && (sharedLists = memoizeAccountLists(provider));
+                }, session));
+            }
+            return summaries;
+        });
+        return [...rows, ...(statuses ?? [])];
+    } catch {
+        return [...rows, ...managed.map(unchecked)];
+    }
+}
 
 async function perform(
     deps: PilotDependencies,
@@ -122,9 +197,8 @@ async function perform(
     const { termsVersion } = SNAPTRADE_PILOTS[broker];
     const name = OPTIONS_BROKERS[broker].name;
     const base = { termsVersion, accounts: [] };
-    const requireReview = () => new OptionsImportError(`Only one read-only ${name} connection can be linked. Contact support to review this account.`, 409);
     const checkBetaLinks = (links: Awaited<ReturnType<typeof connections>>) => {
-        if (session && (links.otherAccess || links.otherBroker || links.active.size + links.disabled.size > 1)) throw requireReview();
+        if (session && invalidManagedLinks(links)) throw requireReview(name);
     };
 
     if (body.action === 'connect') {
@@ -135,29 +209,12 @@ async function perform(
         const links = await connections(provider, broker);
         checkBetaLinks(links);
         if (links.active.size) return { url: null }; // Existing read-only link: refresh accounts.
-        if (links.otherAccess || links.disabled.size > 1) throw requireReview();
+        if (links.otherAccess || links.disabled.size > 1) throw requireReview(name);
         return { url: await provider.openPortal(broker, origin, [...links.disabled][0]) };
     }
 
     if (body.action === 'status' && keysAre(body, 'action')) {
-        if (!await deps.hasConsent(ownerId, termsVersion)) return connectStatus(broker);
-        const provider = await getProvider(false);
-        if (!provider) return { ...base, phase: 'connect' };
-        const links = await connections(provider, broker);
-        checkBetaLinks(links);
-        if (session?.pendingConnectionId) {
-            if (links.active.has(session.pendingConnectionId) || links.disabled.has(session.pendingConnectionId)) {
-                return { ...base, phase: 'disconnecting', canDisconnect: !session.disconnectQueued };
-            }
-            await session.completeDisconnect();
-        }
-        if (!links.active.size) return {
-            ...base, phase: links.disabled.size ? 'reconnect' : 'connect', ...(session && { canDisconnect: links.disabled.size > 0 }),
-        };
-        return {
-            ...base, phase: 'connected', ...(session && { canDisconnect: true }),
-            accounts: (await accounts(provider, links.active, broker)).map(({ connectionId: _connectionId, ...account }) => account),
-        };
+        return await readStatus(deps, ownerId, broker, () => getProvider(false), session);
     }
 
     if (body.action === 'disconnect' && keysAre(body, 'action', 'confirmed') && body.confirmed === true && session) {
@@ -241,7 +298,8 @@ export function createRobinhoodPilotHandler(deps: PilotDependencies): (req: Requ
             const body = record(await readJson(req, 2_048));
             if (!body) throw new RequestError('Invalid pilot request.');
             const savedHistory = body.action === 'saved-accounts' || body.action === 'saved-activity';
-            const discovery = body.action === 'available-brokers';
+            const overview = body.action === 'connection-overview';
+            const discovery = overview || body.action === 'available-brokers';
             const broker = Object.hasOwn(body, 'broker') ? body.broker : 'robinhood';
             if (!isSnapTradePilotBroker(broker) || ((savedHistory || discovery) && Object.hasOwn(body, 'broker'))) throw new RequestError('Invalid pilot request.');
             delete body.broker;
@@ -251,15 +309,18 @@ export function createRobinhoodPilotHandler(deps: PilotDependencies): (req: Requ
             if (discovery) {
                 if (!keysAre(body, 'action')) throw new RequestError('Invalid pilot request.');
                 const available: SnapTradePilotBroker[] = [];
+                let newMember = false;
                 if (legacyAllowed) available.push('robinhood');
                 // The chooser reads eligibility only. It must not open a SnapTrade session or enroll anyone.
                 if (beta && deps.history && (!legacyAllowed || betaAllows('webull'))) {
                     const membership = await deps.history.betaMembership(ownerId);
-                    if (membership === 'active' || (membership === 'new' && beta.openEnrollment)) {
+                    newMember = membership === 'new' && beta.openEnrollment;
+                    if (membership === 'active' || newMember) {
                         if (!legacyAllowed && betaAllows('robinhood')) available.push('robinhood');
                         if (betaAllows('webull')) available.push('webull');
                     }
                 }
+                if (overview) return json(await connectionOverview(deps, ownerId, available, legacyAllowed ? pilot.provider : null, beta ?? undefined, newMember));
                 return json(available);
             }
             const connect = body.action === 'connect';

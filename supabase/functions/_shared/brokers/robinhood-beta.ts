@@ -75,22 +75,21 @@ export function createRobinhoodBetaAccess(env: (name: string) => string | undefi
     const supportsOwner = (ownerId: string, broker: SnapTradePilotBroker) => broker === 'webull' ? webullEnabled : ownerId !== legacyOwner;
     const openEnrollment = env('SNAPTRADE_BETA_OPEN_ENROLLMENT') === 'true';
 
-    return {
-        allowsOrigin: (origin: string) => origins.has(origin),
-        supportsOwner,
-        openEnrollment,
-        async withSession<T>(ownerId: string, broker: SnapTradePilotBroker, work: (session: RobinhoodBetaSession) => Promise<T>, enroll = false) {
-            if (!supportsOwner(ownerId, broker)) return null;
-            return await withMember(ownerId, openEnrollment && enroll ? 'enroll' : 'session', async member => {
-                const userId = providerUserId(ownerId);
+    const withSessions = async <T>(ownerId: string, brokers: readonly SnapTradePilotBroker[],
+        work: (sessionFor: (broker: SnapTradePilotBroker) => RobinhoodBetaSession) => Promise<T>, enroll = false) => {
+        if (!brokers.length || brokers.some(broker => !supportsOwner(ownerId, broker))) return null;
+        return await withMember(ownerId, openEnrollment && enroll ? 'enroll' : 'session', async member => {
+            const userId = providerUserId(ownerId);
+            let provider: SnapTradePilotClient | undefined;
+            return await work(broker => {
+                if (!brokers.includes(broker)) throw new OptionsImportError('This broker is not available on this account.', 404);
                 if (broker !== 'robinhood' && !member.state.broker_links) {
                     throw new OptionsImportError('This broker connection is temporarily unavailable. Try again.', 503);
                 }
                 const link = () => broker === 'robinhood' ? member.state : member.state.broker_links[broker] ?? EMPTY_LINK;
                 const saveLink = (changes: Partial<BrokerLinkState>) => broker === 'robinhood' ? member.save(changes) :
                     member.save({ broker_links: { ...member.state.broker_links, [broker]: { ...link(), ...changes } } });
-                let provider: SnapTradePilotClient | undefined;
-                return await work({
+                return {
                     async provider(allowRegistration) {
                         if (provider) return provider;
                         const state = member.state;
@@ -129,8 +128,22 @@ export function createRobinhoodBetaAccess(env: (name: string) => string | undefi
                         }
                         await saveLink({ import_connection_id: connectionId });
                     },
-                });
+                };
             });
+        });
+    };
+
+    return {
+        allowsOrigin: (origin: string) => origins.has(origin),
+        supportsOwner,
+        openEnrollment,
+        withSession<T>(ownerId: string, broker: SnapTradePilotBroker, work: (session: RobinhoodBetaSession) => Promise<T>, enroll = false) {
+            return withSessions(ownerId, [broker], sessionFor => work(sessionFor(broker)), enroll);
+        },
+        // The overview holds one per-user lease, with no provision to enroll a new member.
+        withStatusSessions<T>(ownerId: string, brokers: readonly SnapTradePilotBroker[],
+            work: (sessionFor: (broker: SnapTradePilotBroker) => RobinhoodBetaSession) => Promise<T>) {
+            return withSessions(ownerId, brokers, work);
         },
     };
 }

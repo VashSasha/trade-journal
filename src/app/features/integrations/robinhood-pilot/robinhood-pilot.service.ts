@@ -37,6 +37,13 @@ export interface PilotImport {
 }
 
 const CONNECTION_TTL_MS = 60_000;
+const REFRESH_RETRY_MS = 15_000;
+
+interface ConnectionSummary {
+    broker: OptionsBrokerId;
+    phase: PilotStatus['phase'] | null;
+    accountCount: number;
+}
 
 interface CachedStatus {
     phase: PilotStatus['phase'];
@@ -50,9 +57,14 @@ interface ConnectionOverview {
     brokers: OptionsBrokerId[] | null;
     expiresAt: number;
     incomplete: boolean;
+    retryAt: number;
 }
 
 type ScopedRequest<T> = { scope: UserOperation; request: Promise<T> };
+
+class BrokerRequestError extends Error {
+    constructor(message: string, readonly status?: number) { super(message); }
+}
 
 @Injectable({ providedIn: 'root' })
 export class RobinhoodPilotService {
@@ -75,7 +87,7 @@ export class RobinhoodPilotService {
             const status = overview.statuses[broker.id];
             return status && status.phase !== 'connect' ? [{ broker, phase: status.phase, accountCount: status.accountCount }] : [];
         });
-        return { rows, incomplete: overview.incomplete };
+        return { rows, available: !!overview.brokers?.length, incomplete: overview.incomplete };
     });
     readonly refreshingConnections = computed(() => {
         const pending = this.overviewRequest();
@@ -83,38 +95,48 @@ export class RobinhoodPilotService {
     });
 
     loadConnections(force = false): Promise<void> {
-        if (!this.history.allowed()) return Promise.resolve();
+        if (!this.history.canDiscoverBrokers()) return Promise.resolve();
         const pending = this.overviewRequest();
         if (pending && this.isCurrent(pending.scope)) return pending.request;
         const cached = this.currentOverview();
         const now = Date.now();
-        if (!force && cached && !cached.incomplete && cached.expiresAt > now &&
-            cached.brokers?.every(id => (cached.statuses[id]?.expiresAt ?? 0) > now)) return Promise.resolve();
+        if (!force && cached && (cached.retryAt > now || (cached.expiresAt > now && !cached.incomplete &&
+            cached.brokers?.every(id => (cached.statuses[id]?.expiresAt ?? 0) > now)))) return Promise.resolve();
         let scope: UserOperation;
         try { scope = this.access.capture(); } catch { return Promise.resolve(); }
-        const request = this.refreshConnections(scope, force).finally(() => {
+        const request = this.refreshConnections(scope).finally(() => {
             if (this.overviewRequest()?.request === request) this.overviewRequest.set(null);
         });
         this.overviewRequest.set({ scope, request });
         return request;
     }
 
-    private async refreshConnections(scope: UserOperation, force: boolean): Promise<void> {
-        let brokers: OptionsBrokerId[] | undefined;
-        let incomplete = false;
+    private async refreshConnections(scope: UserOperation): Promise<void> {
         try {
-            brokers = await this.history.availableBrokers();
-            for (const broker of brokers) {
-                if (!this.isCurrent(scope)) return;
-                const cached = this.currentOverview()?.statuses[broker];
-                if (!force && cached && cached.expiresAt > Date.now()) continue;
-                try { await this.status(broker, scope); }
-                catch { incomplete = true; }
-            }
-        } catch { incomplete = true; }
+            await this.invoke<ConnectionSummary[]>(scope, null, { action: 'connection-overview' }, 45_000,
+                rows => this.rememberConnections(scope, rows));
+        } catch (error) {
+            this.updateOverview(scope, overview => {
+                const status = error instanceof BrokerRequestError ? error.status : undefined;
+                const now = Date.now();
+                if (status === 404) return { ...overview, brokers: [], statuses: {}, incomplete: false, expiresAt: now + CONNECTION_TTL_MS, retryAt: 0 };
+                const revoked = status === 401 || status === 403;
+                return { ...overview, ...(revoked ? { brokers: null, statuses: {} } : {}), incomplete: true, retryAt: now + REFRESH_RETRY_MS };
+            });
+        }
+    }
+
+    private rememberConnections(scope: UserOperation, rows: ConnectionSummary[]): void {
+        if (!Array.isArray(rows)) throw new Error('Unexpected connection summary.');
+        const now = Date.now();
+        const expiresAt = now + CONNECTION_TTL_MS;
+        const incomplete = rows.some(row => row.phase === null);
         this.updateOverview(scope, overview => ({
-            ...overview, incomplete, expiresAt: Date.now() + CONNECTION_TTL_MS, brokers: brokers ?? overview.brokers,
-            statuses: brokers ? Object.fromEntries(brokers.map(broker => [broker, overview.statuses[broker]])) : overview.statuses,
+            ...overview, incomplete, expiresAt, retryAt: incomplete ? now + REFRESH_RETRY_MS : 0,
+            brokers: rows.map(row => row.broker),
+            statuses: Object.fromEntries(rows.map(({ broker, phase, accountCount }) => [broker, phase === null ? overview.statuses[broker] : {
+                phase, accountCount, expiresAt: phase === 'disconnecting' ? now + REFRESH_RETRY_MS : expiresAt,
+            }])),
         }));
     }
 
@@ -131,7 +153,7 @@ export class RobinhoodPilotService {
 
     private rememberStatus(scope: UserOperation, broker: OptionsBrokerId, status: PilotStatus): void {
         this.updateOverview(scope, overview => ({
-            ...overview,
+            ...overview, retryAt: 0,
             statuses: { ...overview.statuses, [broker]: {
                 phase: status.phase, accountCount: status.accounts.length,
                 // Unlinks are asynchronous. Verify completion on the next visit.
@@ -142,7 +164,7 @@ export class RobinhoodPilotService {
 
     private updateOverview(scope: UserOperation, update: (overview: ConnectionOverview) => ConnectionOverview): void {
         if (!this.isCurrent(scope)) return;
-        this.overview.set(update(this.currentOverview() ?? { scope, statuses: {}, brokers: null, expiresAt: 0, incomplete: false }));
+        this.overview.set(update(this.currentOverview() ?? { scope, statuses: {}, brokers: null, expiresAt: 0, incomplete: false, retryAt: 0 }));
     }
 
     private isCurrent(scope: UserOperation): boolean {
@@ -164,7 +186,7 @@ export class RobinhoodPilotService {
         // also rechecks rather than relying on the pre-portal status.
         this.updateOverview(scope, overview => {
             const status = overview.statuses[broker];
-            return status ? { ...overview, statuses: { ...overview.statuses, [broker]: { ...status, expiresAt: 0 } } } : overview;
+            return status ? { ...overview, retryAt: 0, statuses: { ...overview.statuses, [broker]: { ...status, expiresAt: 0 } } } : overview;
         });
         return next.href;
     }
@@ -181,7 +203,7 @@ export class RobinhoodPilotService {
             status => this.rememberStatus(scope, broker, status));
     }
 
-    private invoke<T>(scope: UserOperation, broker: OptionsBrokerId, body: Record<string, string | boolean>,
+    private invoke<T>(scope: UserOperation, broker: OptionsBrokerId | null, body: Record<string, string | boolean>,
         timeout = 25_000, onSuccess?: (data: T) => void): Promise<T> {
         // SnapTrade operations hold a server-side lease per user. A background
         // check and a visit to Manage must not race one another for that lease.
@@ -200,19 +222,20 @@ export class RobinhoodPilotService {
         return operation;
     }
 
-    private async call<T>(broker: OptionsBrokerId, body: Record<string, string | boolean>, timeout: number, signal: AbortSignal): Promise<T> {
-        const brokerName = OPTIONS_BROKER_CATALOG[broker].name;
-        const request = broker === 'robinhood' ? body : { ...body, broker };
+    private async call<T>(broker: OptionsBrokerId | null, body: Record<string, string | boolean>, timeout: number, signal: AbortSignal): Promise<T> {
+        const subject = broker ? `${OPTIONS_BROKER_CATALOG[broker].name} connection` : 'options connections';
+        const request = broker === 'webull' ? { ...body, broker } : body;
         const { data, error } = await this.supabase.functions.invoke<T>('robinhood-pilot', { body: request, timeout, signal });
         if (error) {
             const response = (error as { context?: Response }).context;
             const payload = await response?.json?.().catch(() => null);
-            if (typeof payload?.error === 'string') throw new Error(payload.error);
-            if (response?.status === 404) throw new Error(`${brokerName} connections are not available on this account or site.`);
-            if (response?.status === 401) throw new Error(`Sign in again to manage your ${brokerName} connection.`);
-            throw new Error(`Couldn’t reach ${brokerName}. Try again.`);
+            const status = response?.status;
+            if (typeof payload?.error === 'string') throw new BrokerRequestError(payload.error, status);
+            if (status === 404) throw new BrokerRequestError(`Broker access is not available on this account or site.`, status);
+            if (status === 401) throw new BrokerRequestError(`Sign in again to manage your ${subject}.`, status);
+            throw new BrokerRequestError(`Couldn’t check your ${subject}. Try again.`, status);
         }
-        if (!data) throw new Error(`Couldn’t check your ${brokerName} connection. Try again.`);
+        if (!data) throw new Error(`Couldn’t check your ${subject}. Try again.`);
         return data;
     }
 }

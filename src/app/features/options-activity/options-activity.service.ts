@@ -43,9 +43,11 @@ export class OptionsActivityService {
         return host === 'localhost' || host === '127.0.0.1' || /\.(?:trade-journal-2go|nvzn-journal)\.pages\.dev$/.test(host ?? '');
     }
 
+    canDiscoverBrokers(): boolean { return this.allowed() && this.isPreviewHost(); }
+
     /** One lazy discovery request for the chooser, none on production. The server decides the exact origin and plan. */
     async availableBrokers(): Promise<OptionsBrokerId[]> {
-        if (!this.allowed() || !this.isPreviewHost()) return [];
+        if (!this.canDiscoverBrokers()) return [];
         const cached = this.brokerAvailability;
         if (cached && cached.expiresAt > Date.now() && this.access.isCurrent(cached.scope)) return cached.request;
         const scope = this.access.capture();
