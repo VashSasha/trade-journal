@@ -91,6 +91,15 @@ Commit references are recorded in subsequent entries. For the latest batch use
   reads; closed-only totals also apply to historical coach baselines. Open
   positions stay visible. **44 passed in five affected suites**.
 
+- **B09 · Reference data reads** (B08: `bf90046`). Three red tests, then
+  **24 passing** across three suites. Request an exact count on only the first
+  page of connections, trading accounts, goals and templates. Skip the empty
+  follow-up for a complete list (four fewer calls for four nonempty single-page
+  lists in the fixture). A capped or uncounted result keeps paging. Reject a
+  missing or immediately repeated cursor. No counts on trade or note histories;
+  no new schema or policies. Confirmed owner/key indexes in local migrations.
+  Request counts are fixture results, not measured production latency.
+
 ## Remaining / gates
 
 - Check cached options, durable writes and realized equity calculations.
