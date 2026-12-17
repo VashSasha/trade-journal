@@ -40,6 +40,16 @@ Commit references are recorded in subsequent entries. For the latest batch use
   writes. Two red regressions, then **20 passing** persistence/hydration tests
   including retry, acknowledgement and storage exhaustion.
 
+- **B03 · P0 · Consistent session attribution** (B02: `2654e10`). The
+  dashboard ignored separate exit times; the prior balance, date filters and
+  alerts could place the same execution in a different session. Five curve
+  and three cross-surface regressions initially failed. Share the existing
+  timestamp parser and session cutoff across Dashboard, Journal, alerts and
+  Coach. Keep the existing local 17:00 rule and date-only UTC fallback;
+  this is not a change to exchange-time policy. Invalid dates are skipped in
+  dated views. Initial curve tests also passed in Chicago, UTC and Tokyo.
+  Combined Angular run: **901 passed, 7 TODO**, including parallel options tests.
+
 ## Remaining / gates
 
 - Check cached options, durable writes and realized equity calculations.

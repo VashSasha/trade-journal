@@ -24,6 +24,20 @@ export interface EquityCurve {
 
 export type EquityCurveGrouping = 'trade' | 'hour' | 'day';
 
+/** Realized trades use their exit; open trades and missing exits use entry.
+ * Preserve the historical midnight UTC interpretation of date-only records.
+ * An embedded ISO time always wins over a separate, local clock field. */
+function tradeEventTime(trade: Trade): number | null {
+    const exit = trade.status === 'closed' && !!trade.exitDate;
+    return tradeTimestamp(exit ? trade.exitDate : trade.entryDate,
+        (exit ? trade.exitTime : trade.entryTime) || '00:00:00Z');
+}
+
+export function tradeSessionDay(trade: Trade): string | null {
+    const time = tradeEventTime(trade);
+    return time === null ? null : tradeSessionDateStr(time);
+}
+
 export function computeDayStats(trades: Trade[]): DayStats {
     const closed = trades.filter(t => t.status === 'closed');
     const netPnl = closed.reduce((sum, t) => sum + (t.netPnl ?? t.pnl ?? 0), 0);
@@ -60,9 +74,8 @@ export function computeWindowedBalance(base: number, trades: Trade[], cutoffDate
     return base + trades
         .filter(t => {
             if (t.status !== 'closed' || t.netPnl === undefined) return false;
-            const dateKey = t.exitDate ?? t.entryDate;
-            if (!dateKey) return false;
-            return tradeSessionDateStr(dateKey) < cutoffDate;
+            const day = tradeSessionDay(t);
+            return day !== null && day < cutoffDate;
         })
         .reduce((sum, t) => sum + (t.netPnl ?? 0), 0);
 }
@@ -71,7 +84,7 @@ export function buildEquityCurve(trades: Trade[], startingBalance = 0, order: 'e
     const sorted = [...trades]
         .filter(t => t.status === 'closed')
         .sort((a, b) => {
-            if (order === 'exit') return (tradeTimestamp(a.exitDate, a.exitTime) ?? 0) - (tradeTimestamp(b.exitDate, b.exitTime) ?? 0);
+            if (order === 'exit') return (tradeEventTime(a) ?? 0) - (tradeEventTime(b) ?? 0);
             const aKey = `${a.entryDate}T${a.entryTime ?? '00:00'}`;
             const bKey = `${b.entryDate}T${b.entryTime ?? '00:00'}`;
             return aKey.localeCompare(bKey);
@@ -96,31 +109,33 @@ export function buildPerformanceEquityCurve(
     startingBalance: number,
     grouping: EquityCurveGrouping,
 ): EquityCurve {
-    const closed = [...trades]
-        .filter(trade => trade.status === 'closed' && trade.netPnl !== undefined)
-        .sort((left, right) => new Date(left.exitDate ?? left.entryDate).getTime()
-            - new Date(right.exitDate ?? right.entryDate).getTime());
+    const closed: Array<{ date: Date; pnl: number }> = [];
+    for (const trade of trades) {
+        if (trade.status !== 'closed' || trade.netPnl === undefined) continue;
+        const timestamp = tradeEventTime(trade);
+        if (timestamp === null) continue;
+        closed.push({ date: new Date(timestamp), pnl: trade.netPnl });
+    }
+    closed.sort((left, right) => left.date.getTime() - right.date.getTime());
     const points: Array<{ label: string; pnl: number; timestamp: number }> = [];
 
     if (grouping === 'trade') {
-        for (const trade of closed) {
-            const date = new Date(trade.exitDate ?? trade.entryDate);
+        for (const { date, pnl } of closed) {
             points.push({
                 label: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-                pnl: trade.netPnl ?? 0,
+                pnl,
                 timestamp: date.getTime(),
             });
         }
     } else {
         const grouped = new Map<string, { date: Date; pnl: number }>();
-        for (const trade of closed) {
-            const realizedAt = new Date(trade.exitDate ?? trade.entryDate);
+        for (const { date: realizedAt, pnl } of closed) {
             const key = grouping === 'hour'
                 ? new Date(realizedAt.getFullYear(), realizedAt.getMonth(), realizedAt.getDate(), realizedAt.getHours()).toISOString()
-                : tradeSessionDateStr(realizedAt.toISOString());
+                : tradeSessionDateStr(realizedAt.getTime());
             const date = grouping === 'hour' ? new Date(key) : new Date(`${key}T12:00:00`);
             const current = grouped.get(key);
-            grouped.set(key, { date, pnl: (current?.pnl ?? 0) + (trade.netPnl ?? 0) });
+            grouped.set(key, { date, pnl: (current?.pnl ?? 0) + pnl });
         }
         for (const { date, pnl } of grouped.values()) {
             points.push({

@@ -7,7 +7,7 @@ import { FilterService } from '../../../../core/services/filter.service';
 import { DemoModeService } from '../../../../core/services/demo-mode.service';
 import { buildTimelineEntry, groupEntriesByMonth, MonthGroup, TimelineEntry } from '../utils/timeline.utils';
 import { tradeSessionDateStr } from '../../../../core/utils/market-holidays';
-import { computeWindowedBalance } from '../../../../core/utils/trade-stats.utils';
+import { computeWindowedBalance, tradeSessionDay } from '../../../../core/utils/trade-stats.utils';
 import { NewsEventTag } from '../../../../core/models/daily-journal.model';
 import { filterTradeAssetClass, injectAssetClassFilter } from '../../../../core/utils/asset-class-filter';
 
@@ -57,10 +57,7 @@ export class JournalFormState {
     dayTrades = computed(() => {
         const date = this.selectedDate();
         return this.filteredTrades()
-            .filter(t => {
-                const dateKey = (t.status === 'closed' && t.exitDate) ? t.exitDate : t.entryDate;
-                return !!dateKey && tradeSessionDateStr(dateKey) === date;
-            })
+            .filter(t => tradeSessionDay(t) === date)
             .sort((a, b) => (b.entryDate ?? '').localeCompare(a.entryDate ?? ''));
     });
 
@@ -117,10 +114,7 @@ export class JournalFormState {
             const dateStr = localDateStr(date);
 
             const note = this.journalService.getNoteForDate(dateStr);
-            const dayTrades = trades.filter(t => {
-                const dateKey = (t.status === 'closed' && t.exitDate) ? t.exitDate : t.entryDate;
-                return !!dateKey && tradeSessionDateStr(dateKey) === dateStr;
-            });
+            const dayTrades = trades.filter(t => tradeSessionDay(t) === dateStr);
             const pnl = dayTrades.reduce((sum, t) => sum + (t.netPnl ?? t.pnl ?? 0), 0);
 
             entries.push(buildTimelineEntry(date, dateStr, todayStr, note, pnl, dayTrades.length > 0));

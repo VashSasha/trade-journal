@@ -5,8 +5,7 @@ import { Subscription } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MarkdownComponent } from 'ngx-markdown';
 import { Trade } from '../../../../../core/models/trade.model';
-import { buildEquityCurve, computeDayStats, DayStats } from '../../../../../core/utils/trade-stats.utils';
-import { tradeSessionDateStr } from '../../../../../core/utils/market-holidays';
+import { buildEquityCurve, computeDayStats, DayStats, tradeSessionDay } from '../../../../../core/utils/trade-stats.utils';
 import { AccountSettingsService } from '../../../../../core/services/account-settings.service';
 import { DailyJournalService } from '../../../../../core/services/daily-journal.service';
 import { FilterService } from '../../../../../core/services/filter.service';
@@ -357,7 +356,7 @@ Coaching instruction: assess frequency and overtrading from ${activity.decisionC
     const windowTrades: Trade[] = [];
 
     for (const t of all) {
-      const key = tradeSessionDateStr((t.status === 'closed' && t.exitDate) ? t.exitDate : t.entryDate);
+      const key = tradeSessionDay(t);
       if (!key || key >= date) continue; // only days BEFORE today
       const pnl = t.netPnl ?? t.pnl ?? 0;
       dayPnls.set(key, (dayPnls.get(key) ?? 0) + pnl);

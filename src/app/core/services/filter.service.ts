@@ -1,13 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 import { Trade } from '../models/trade.model';
-import { tradeSessionDateStr } from '../utils/market-holidays';
-
-function toDateStr(date: Date): string {
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, '0');
-    const d = String(date.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-}
+import { toDateStr } from '../utils/market-holidays';
+import { tradeSessionDay } from '../utils/trade-stats.utils';
 
 export interface FilterState {
     dateRange: { start: Date | null; end: Date | null };
@@ -93,16 +87,16 @@ export class FilterService {
     // Filtering Logic
     filterTrades(trades: Trade[]): Trade[] {
         const s = this.state();
+        const start = s.dateRange.start && toDateStr(s.dateRange.start);
+        const end = s.dateRange.end && toDateStr(s.dateRange.end);
 
         return trades.filter(t => {
             // Date Range — use the same session-date attribution as the calendar:
             // closed trades are attributed to their exitDate (session-adjusted),
             // open trades to their entryDate (session-adjusted).
-            if (s.dateRange.start || s.dateRange.end) {
-                const isoDate = (t.status === 'closed' && t.exitDate) ? t.exitDate : t.entryDate;
-                const tradeDate = tradeSessionDateStr(isoDate);
-                if (s.dateRange.start && tradeDate < toDateStr(s.dateRange.start)) return false;
-                if (s.dateRange.end   && tradeDate > toDateStr(s.dateRange.end))   return false;
+            if (start || end) {
+                const day = tradeSessionDay(t);
+                if (!day || (start && day < start) || (end && day > end)) return false;
             }
 
             // Symbols

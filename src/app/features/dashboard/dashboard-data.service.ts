@@ -2,7 +2,7 @@ import { computed, inject, Injectable } from '@angular/core';
 import { AccountService } from '../../core/services/account.service';
 import { FilterService } from '../../core/services/filter.service';
 import { TradeService } from '../../core/services/trade.service';
-import { tradeSessionDateStr } from '../../core/utils/market-holidays';
+import { toDateStr } from '../../core/utils/market-holidays';
 import {
     buildPerformanceEquityCurve,
     computeWindowedBalance,
@@ -30,7 +30,7 @@ export class DashboardDataService {
             ? computeWindowedBalance(
                 openingBalance,
                 this.calendarTrades(),
-                tradeSessionDateStr(rangeStart.toISOString()),
+                toDateStr(rangeStart),
             )
             : openingBalance;
         return buildPerformanceEquityCurve(this.filteredTrades(), anchor, grouping);

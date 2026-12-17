@@ -3,8 +3,8 @@ import { CurrencyPipe, DatePipe } from '@angular/common';
 import { Trade } from '../../../../core/models/trade.model';
 import { EconomicCalendarService, EconomicEvent } from '../../../../core/services/economic-calendar.service';
 import { ThemeService } from '../../../../core/services/theme.service';
-import { isMarketClosed, tradeSessionDateStr } from '../../../../core/utils/market-holidays';
-import { computeDayStats, DayStats } from '../../../../core/utils/trade-stats.utils';
+import { isMarketClosed } from '../../../../core/utils/market-holidays';
+import { computeDayStats, DayStats, tradeSessionDay } from '../../../../core/utils/trade-stats.utils';
 
 export type CalDisplayMode = 'pnl' | 'points' | 'trades' | 'winrate' | 'percent';
 
@@ -84,8 +84,8 @@ export class CalendarHeatmapComponent {
             // Group closed trades by exitDate so P&L is attributed to the day it was realized,
             // matching Tradovate's Performance report. Open trades fall back to entryDate.
             // Apply the 5 PM session cutoff: trades at/after 17:00 local belong to the next day.
-            const dateKey = (trade.status === 'closed' && trade.exitDate) ? trade.exitDate : trade.entryDate;
-            const dateStr = tradeSessionDateStr(dateKey);
+            const dateStr = tradeSessionDay(trade);
+            if (!dateStr) return;
             const bucket = tradesByDay.get(dateStr) ?? [];
             bucket.push(trade);
             tradesByDay.set(dateStr, bucket);
