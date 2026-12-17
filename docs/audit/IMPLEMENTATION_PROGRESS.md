@@ -147,6 +147,14 @@ Commit references are recorded in subsequent entries. For the latest batch use
   only, not on a filter or query update. Two red tests, **14 passed**. Chrome
   scrolled demo at 320/390/1280px: both View all and Journal opened at 0px.
 
+- **B16 · Follow-up integrity fix: hidden bulk actions** (B15: `6d18cf9`).
+  Three failing cases: hidden selections could survive account, status or
+  search changes, and the header checkbox was stale. Keep only displayed rows
+  with matching owners, guard empty deletes and export the visible selection.
+  Removed unused parent toggles. **22 passed** with mocked deletion. Verified
+  50 → 49 and partial checkbox, then search reset on 390px and 1280px Chrome;
+  no real data touched. The phone toolbar overlap needs a layout adjustment.
+
 ## Remaining / gates
 
 - Check cached options, durable writes and realized equity calculations.
