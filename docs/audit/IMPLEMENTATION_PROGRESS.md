@@ -32,6 +32,14 @@ Commit references are recorded in subsequent entries. For the latest batch use
   honor the ticket delay once and omit raw report logging. Isolation + report
   suites: **44 passed**, including the successful retry. No live broker calls.
 
+- **B02 · P0 · Legacy write ownership** (B01: `b715fba`). A missing owner
+  marker left the old queue available for adoption on restart, including
+  delete-all operations. Preserve it under an unclaimed recovery key before
+  assigning the cache. If the copy cannot be stored, leave both the queue
+  and the missing owner intact. No automatic recovery of previously misattributed
+  writes. Two red regressions, then **20 passing** persistence/hydration tests
+  including retry, acknowledgement and storage exhaustion.
+
 ## Remaining / gates
 
 - Check cached options, durable writes and realized equity calculations.
