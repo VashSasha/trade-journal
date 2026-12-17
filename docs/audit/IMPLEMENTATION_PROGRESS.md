@@ -117,6 +117,14 @@ Commit references are recorded in subsequent entries. For the latest batch use
   **31 passed**. Local Chrome demo at 320/390/1440px in both themes; reviewed
   the chart and checked header and widget bounds. No real-account tests.
 
+- **B12 · Analytics session window** (B11: `2222fad`). The earliest entry
+  is not the start of the selected period. In an empty range, the old code even
+  counted later outcomes ($25,105 instead of $24,990 in a fixture). Anchor to
+  the selected start using the same account, asset, symbol, setup and direction
+  scope as the series. Order chart changes by exit. Two red cases including
+  overnight entries; **34 passed**. Checked the Analytics demo at 390/1280px.
+  This keeps the existing net vs. gross fallback rules, not a fee migration.
+
 ## Remaining / gates
 
 - Check cached options, durable writes and realized equity calculations.
