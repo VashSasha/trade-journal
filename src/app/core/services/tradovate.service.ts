@@ -280,8 +280,7 @@ export class TradovateService {
 
     /**
      * Parse + sanitize a stored connections array. Scrubs OAuth client
-     * credentials persisted by older versions — the token exchange now runs
-     * server-side (tradovate-proxy /oauth/token) and secrets must not live in
+     * credentials persisted by older versions. Secrets must not live in
      * storage. Returns null on malformed JSON.
      */
     private parseStoredConnections(raw: string, owner: string): TradovateConnection[] | null {
@@ -1002,36 +1001,6 @@ export class TradovateService {
         }
 
         return this.authGetFor<T>(this.activeConnection()!, endpoint, params, scope, true);
-    }
-
-    // Exchange OAuth code for an access token (Live/Funded).
-    // The exchange always goes through the tradovate-proxy Worker's /oauth/token
-    // endpoint — even in Electron, which otherwise calls Tradovate directly —
-    // because the Worker injects the OAuth client credentials from its secrets;
-    // the client never sees or stores the client_secret.
-    exchangeCodeForToken(code: string): Observable<any> {
-        const scope = this.captureBroker();
-        const config = this.getConfig();
-        if (!config) return throwError(() => new Error('Tradovate configuration not found'));
-
-        const body = {
-            code,
-            environment: config.environment === 'live' ? 'live' : 'demo',
-            redirect_uri: window.location.origin + '/settings/tradovate/callback'
-        };
-
-        return this.http.post<TradovateAuthResponse>(`${this.tradovateProxyOrigin}/oauth/token`, body).pipe(
-            tap(() => this.userSession.assertCurrent(scope)),
-            map(res => {
-                if (res.access_token) {
-                    return res;
-                } else if (res.errorText) {
-                    throw new Error(res.errorText);
-                } else {
-                    throw new Error('No access token received');
-                }
-            })
-        );
     }
 
     // Simple Login - Just username/password, no API credentials needed

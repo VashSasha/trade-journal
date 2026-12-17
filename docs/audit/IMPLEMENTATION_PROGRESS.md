@@ -57,6 +57,19 @@ Commit references are recorded in subsequent entries. For the latest batch use
   lifetime. **46 tests across seven affected suites passed** with mocked
   providers. Server plan checks and launch restrictions are unchanged.
 
+- **B05 · P1 · Legacy broker bridge** (B04: `01a6d08`). Five failing
+  fixture tests, then **5 passed** (`node --test tradovate-proxy/worker.test.mjs`),
+  contract strict TypeScript passed, **58 Angular tests passed**. Adapted route
+  and body checks from `b70fa7f` to the current paths. Limit destinations,
+  queries, upload size/time and headers, reject redirects, preserve streamed
+  reports, permit report ticket preflights, and omit raw provider errors.
+  Direct login, renewals and REST reads remain; no hosted login initiator was
+  found. Retired the unused state-less code exchange and redirected the old
+  bookmark to plan-gated settings. Reintroducing hosted OAuth requires a
+  verified one-time flow. Origin checking is **not authentication**; the
+  separate authenticated gateway, rate bindings and real preview checks remain
+  rollout gates. No live configuration or route was changed.
+
 ## Remaining / gates
 
 - Check cached options, durable writes and realized equity calculations.
