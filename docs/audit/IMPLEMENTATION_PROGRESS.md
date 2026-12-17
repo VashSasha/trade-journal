@@ -70,6 +70,14 @@ Commit references are recorded in subsequent entries. For the latest batch use
   separate authenticated gateway, rate bindings and real preview checks remain
   rollout gates. No live configuration or route was changed.
 
+- **B06 · P1 · Release checks** (B05: `aff35de`). Root ignores missed
+  .env variants and worker overrides. Added exclusions, example exceptions and
+  path-only regression checks, including force-added files. CI now also runs
+  the relay tests and general disposable database suite; the unrelated
+  pre-existing search workflow hunk is not part of this change. Local results:
+  **9 Node tests, 92 server tests and both PGlite suites passed**. This is not
+  an entropy scan or proof of deployed grants. No secrets were read.
+
 ## Remaining / gates
 
 - Check cached options, durable writes and realized equity calculations.

@@ -49,6 +49,11 @@ __screenshots__/
 
 # Environment / secrets
 .env
+.env.*
+.dev.vars
+.dev.vars.*
+!.env.example
+!.dev.vars.example
 
 # Supabase CLI local state
 /supabase/.temp/
