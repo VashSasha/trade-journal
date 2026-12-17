@@ -1,11 +1,8 @@
-<div class="page-shell">
+<div class="trade-list">
   <div class="page-container-xl">
     <!-- Header -->
     <div class="trade-list__header">
-      <div>
-        <h1 class="page-title">Trade Journal</h1>
-        <p class="page-subtitle">{{ assetClass() === 'options' ? 'Logged trades and saved broker activity' : 'Review your recorded trades' }}</p>
-      </div>
+      <h2 class="trade-list__title">{{ assetClass() === 'options' ? 'Trades and broker activity' : 'Trade history' }}</h2>
       <div class="trade-list__header-actions">
         @if (assetClass() !== 'options') {
         <button (click)="importTrades()" [disabled]="isImporting()" class="btn-secondary">
@@ -48,7 +45,7 @@
         <div class="trade-list__stat-value">{{ stats().winRate.toFixed(1) }}%</div>
       </div>
       <div class="card-sm">
-        <div class="trade-list__stat-label">Total P&L</div>
+        <div class="trade-list__stat-label">Net P&amp;L</div>
         <div class="trade-list__stat-value"
              [class.pnl-positive]="stats().totalPnl > 0"
              [class.pnl-negative]="stats().totalPnl < 0">
@@ -64,28 +61,32 @@
     <!-- Filters & Search -->
     <div class="trade-list__filters">
       <!-- Status Filter -->
-      <div class="trade-list__status-filters">
+      <div class="trade-list__status-filters" role="group" aria-label="Trade status">
         <button class="trade-list__status-btn" (click)="setStatusFilter('all')"
+                [attr.aria-pressed]="statusFilter() === 'all'"
                 [class.trade-list__status-btn--active]="statusFilter() === 'all'">
-          All ({{ stats().totalTrades }})
+          All <span>({{ stats().totalTrades + missedTradesCount() }})</span>
         </button>
         <button class="trade-list__status-btn" (click)="setStatusFilter('open')"
+                [attr.aria-pressed]="statusFilter() === 'open'"
                 [class.trade-list__status-btn--active]="statusFilter() === 'open'">
-          Open ({{ stats().openTrades }})
+          Open <span>({{ stats().openTrades }})</span>
         </button>
         <button class="trade-list__status-btn" (click)="setStatusFilter('closed')"
+                [attr.aria-pressed]="statusFilter() === 'closed'"
                 [class.trade-list__status-btn--active]="statusFilter() === 'closed'">
-          Closed ({{ stats().closedTrades }})
+          Closed <span>({{ stats().closedTrades }})</span>
         </button>
         <button class="trade-list__status-btn" (click)="setStatusFilter('missed')"
+                [attr.aria-pressed]="statusFilter() === 'missed'"
                 [class.trade-list__status-btn--active]="statusFilter() === 'missed'">
-          Missed ({{ missedTradesCount() }})
+          Missed <span>({{ missedTradesCount() }})</span>
         </button>
       </div>
 
       <!-- Search -->
       <div class="trade-list__search">
-        <input class="form-input trade-list__search-input" type="text"
+        <input class="form-input trade-list__search-input" type="search" aria-label="Search by symbol or setup"
                placeholder="Search by symbol or setup..." (input)="onSearchInput($event)" />
         <svg class="trade-list__search-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -129,11 +130,11 @@
 
   <!-- Floating Bulk Actions Toolbar -->
   @if (selectedTradeIds().size > 0) {
-    <div class="bulk-action-bar">
+    <div class="bulk-action-bar" role="group" [attr.aria-label]="selectedTradeIds().size + ' trades selected'">
       <div class="bulk-action-bar__inner">
         <div class="bulk-action-bar__count">
           <span class="bulk-action-bar__badge">{{ selectedTradeIds().size }}</span>
-          Selected
+          <span class="bulk-action-bar__label">Selected</span>
         </div>
 
         <div class="bulk-action-bar__actions">

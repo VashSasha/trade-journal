@@ -164,6 +164,15 @@ Commit references are recorded in subsequent entries. For the latest batch use
   exported text. No guarantee for every importer or re-save; see the
   [OWASP CSV guidance](https://owasp.org/www-community/attacks/CSV_Injection).
 
+- **B18 · Trade list on phones** (B17: `53d6f92`). The bulk action bar
+  sat on top of navigation and the All badge omitted missed trades. Kept
+  summary stats about actual trades separate from row counts; labeled search
+  and exposed pressed filters. Reused the Journal shell, reduced nested spacing
+  and reserved the navigation and Coach areas. New count regression red then
+  **7 tests passed**. Visually reviewed Chrome demo; checked selection and
+  search at 320/390/1280px, including toolbar bounds against the two phone
+  controls. The full trade table still intentionally scrolls horizontally.
+
 ## Remaining / gates
 
 - Check cached options, durable writes and realized equity calculations.

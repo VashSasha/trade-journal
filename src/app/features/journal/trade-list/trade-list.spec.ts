@@ -31,6 +31,18 @@ describe('Journal trade list', () => {
 
     afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+    it('counts missed rows in All and exposes the active status to assistive technology', () => {
+        const { fixture, root, trades, list } = setup();
+        trades.update(rows => [...rows, { ...rows[0], id: 'missed', status: 'missed' }]);
+        fixture.detectChanges();
+        const buttons = root.querySelectorAll<HTMLButtonElement>('.trade-list__status-btn');
+        expect(buttons[0].textContent).toContain('3');
+        expect(buttons[0].getAttribute('aria-pressed')).toBe('true');
+        buttons[3].click(); fixture.detectChanges();
+        expect(buttons[3].getAttribute('aria-pressed')).toBe('true');
+        expect(list.visibleTrades().map(t => t.id)).toEqual(['missed']);
+    });
+
     it('exports only checked rows with quoted text, literal formulas, numeric losses and zero exits', async () => {
         const { list, trades } = setup();
         trades.update(rows => [{ ...rows[0], symbol: 'NQ,"June"', setup: '  =1+1',
