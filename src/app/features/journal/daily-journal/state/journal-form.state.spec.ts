@@ -10,8 +10,8 @@ import { FilterService } from '../../../../core/services/filter.service';
 import { TradeService } from '../../../../core/services/trade.service';
 import { JournalFormState } from './journal-form.state';
 
-function setup() {
-    const trades = signal<Trade[]>([]);
+function setup(initial: Trade[] = [], demo = false) {
+    const trades = signal<Trade[]>(initial);
     const notes = signal<{ date: string; content: string }[]>([]);
     const filter = new FilterService();
     TestBed.configureTestingModule({ providers: [
@@ -19,7 +19,7 @@ function setup() {
         { provide: AccountService, useValue: { openingBalance: () => 25_000 } },
         { provide: TradeService, useValue: { trades } },
         { provide: DailyJournalService, useValue: { getNoteForDate: (date: string) => notes().find(n => n.date === date) } },
-        { provide: DemoModeService, useValue: { active: () => false } },
+        { provide: DemoModeService, useValue: { active: () => demo } },
         { provide: EconomicCalendarService, useValue: { getEventsForMonth: () => [] } },
         { provide: FilterService, useValue: filter },
     ] });
@@ -29,6 +29,29 @@ function setup() {
 describe('journal session timeline', () => {
     beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-08-11T12:00:00')); });
     afterEach(() => { TestBed.resetTestingModule(); vi.useRealTimers(); });
+
+    it('starts the demo on the latest available sample session just once', () => {
+        const { form, trades } = setup([
+            { status: 'closed', entryDate: '2026-08-09T17:00', netPnl: 20 },
+            { status: 'closed', entryDate: '2026-08-06T12:00', netPnl: 10 },
+            { status: 'closed', entryDate: '2026-08-15T12:00', netPnl: 5 },
+        ] as Trade[], true);
+        expect(form.selectedDate()).toBe('2026-08-10');
+        expect(form.dayPnl()).toBe(20);
+        form.selectDate('2026-08-06');
+        trades.update(rows => [...rows]);
+        TestBed.tick();
+        expect(form.selectedDate()).toBe('2026-08-06');
+    });
+
+    it('does not move a real journal back to the last trade', () => {
+        const { form } = setup([{ status: 'closed', entryDate: '2026-08-07T12:00' }] as Trade[]);
+        expect(form.selectedDate()).toBe('2026-08-11');
+    });
+
+    it('keeps today selected when a demo has no matching trades', () => {
+        expect(setup([], true).form.selectedDate()).toBe('2026-08-11');
+    });
 
     it('shares the session index between the selected day and timeline, including after note edits', () => {
         const { form, trades, notes, filter } = setup();

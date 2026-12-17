@@ -133,6 +133,14 @@ Commit references are recorded in subsequent entries. For the latest batch use
   **6.81/7.60** light, **9.42/6.12** dark. This is a spot check, not a claim
   of app-wide accessibility conformance.
 
+- **B14 · Populated demo Journal** (B13: `8a73712`). Demo data stops
+  before today; the default Journal was empty. Only on demo entry, use the
+  latest matching sample session no later than today. Never jump on a later
+  filter change; keep today for real accounts, Options and empty data. One
+  failing fixture, then **30 passed**. Demo checks at 320/390/1280px displayed
+  two grouped trades from three rows, with previous/next navigation verified.
+  A separate stale-scroll issue from Recent Trades is tracked in the next batch.
+
 ## Remaining / gates
 
 - Check cached options, durable writes and realized equity calculations.

@@ -119,6 +119,17 @@ export class JournalFormState {
     );
 
     constructor() {
+        // Demo fixtures end on the previous trading day. Pick a sample only
+        // on entry, never when the user navigates or changes account filters.
+        if (this.demo.active() && this.assetClass() !== 'options') {
+            const today = this.selectedDate();
+            let latest: string | undefined;
+            for (const date of this.sessions().keys()) {
+                if (date <= today && (!latest || date > latest)) latest = date;
+            }
+            if (latest) this.selectedDate.set(latest);
+        }
+
         effect(() => {
             const date = this.selectedDate();
             this.showAllTrades.set(false);
