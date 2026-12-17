@@ -3,14 +3,18 @@
         aria-haspopup="dialog" aria-controls="account-selection" [attr.aria-expanded]="dropdownOpen()"
         [attr.aria-label]="'Select accounts. ' + selectionLabel()" [title]="selectionLabel()">
         <span class="acct-widget__balance">
-            <span class="acct-widget__label">{{ selectionLabel() }}</span>
+            <span class="acct-widget__label">
+                @if (accountService.selectedIds().length > 1) {
+                    {{ accountService.selectedIds().length }} accounts<span class="acct-widget__detail"> selected</span>
+                } @else { {{ selectionLabel() }} }
+            </span>
             <span class="acct-widget__value">
                 @if (accountService.selectedIds().length === 0 || accountService.currentBalance() === null) {
                     <span class="acct-widget__value--empty">—</span>
                 } @else { {{ accountService.aggregatedBalance() | currency }} }
             </span>
             @if (accountService.staleAsOf(); as ts) {
-                <span class="acct-widget__stale-hint">Last known · {{ relativeTime(ts) }}</span>
+                <span class="acct-widget__stale-hint"><span class="acct-widget__detail">Last known · </span>{{ relativeTime(ts) }}</span>
             }
         </span>
         <svg class="acct-widget__icon acct-widget__chevron" [class.acct-widget__chevron--open]="dropdownOpen()"

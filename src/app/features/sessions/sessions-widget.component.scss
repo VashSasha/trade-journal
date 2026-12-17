@@ -28,6 +28,7 @@
     }
 
     &__summary {
+        &--compact { display: none; }
         font-size: 0.8125rem;
         line-height: 1.2;
         font-weight: 600;
@@ -128,7 +129,8 @@ button:focus-visible, select:focus-visible, a:focus-visible {
 }
 
 @media (max-width: 700px) {
-    .sessions__trigger { width: 100%; min-height: 3.5rem; padding-inline: .625rem; }
-    .sessions__countdown { display: none; }
+    .sessions__trigger { width: 100%; min-height: 3.5rem; padding-inline: .5rem; grid-template-columns: minmax(0, 1fr); }
+    .sessions__countdown, .sessions__summary { display: none; }
+    .sessions__summary--compact { display: block; font-size: .75rem; }
     .sessions__panel { border-radius: 0.65rem; }
 }

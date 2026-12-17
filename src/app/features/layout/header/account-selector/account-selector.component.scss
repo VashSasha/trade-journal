@@ -74,7 +74,15 @@ button:disabled { opacity: .5; cursor: not-allowed; }
     .acct-dropdown__action--refresh { display: block; }
 }
 @media (max-width: 700px) {
-    .acct-widget__trigger { padding-inline: .625rem; }
-    .acct-dropdown { max-height: calc(100dvh - 10rem - var(--app-bottom-nav-height, 0px)); }
+    // Anchor the menu to the header, not the narrower account button.
+    .acct-widget { position: static; }
+    .acct-widget__detail { display: none; }
+    .acct-widget__trigger { padding-inline: .5rem; gap: .25rem; }
+    .acct-widget__value { font-size: clamp(.8125rem, 3.7vw, .9375rem); }
+    .acct-dropdown {
+        inset: calc(100% + .25rem) 0 auto;
+        margin-inline: auto;
+        max-height: calc(100dvh - 5rem - env(safe-area-inset-top) - var(--app-bottom-nav-height, 0px));
+    }
 }
 @media (prefers-reduced-motion: reduce) { .acct-widget__icon.is-spinning { animation: none; } }

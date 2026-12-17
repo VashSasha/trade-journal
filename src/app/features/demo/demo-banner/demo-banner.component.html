@@ -3,15 +3,17 @@
         <svg class="demo-banner__icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
             <path d="M10 2a8 8 0 100 16A8 8 0 0010 2zm1 4.5a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 012 0v4a1 1 0 11-2 0V9z"/>
         </svg>
-        <span class="demo-banner__text">
+        <span class="demo-banner__text demo-banner__wide">
             <strong class="demo-banner__label">Demo workspace</strong>
             — you're exploring sample data. Nothing is saved.
         </span>
+        <span class="demo-banner__short"><strong class="demo-banner__label">Demo</strong> · Not saved</span>
     </div>
 
     <div class="demo-banner__actions">
         <button class="demo-banner__cta" type="button" (click)="primaryAction()" [disabled]="demo.transitioning()">
-            {{ !auth.isAuthenticated() ? 'Create an account' : access.paid() ? 'Connect your broker' : 'Upgrade to connect your broker' }}
+            <span class="demo-banner__wide">{{ !auth.isAuthenticated() ? 'Create an account' : access.paid() ? 'Connect your broker' : 'Upgrade to connect your broker' }}</span>
+            <span class="demo-banner__short">{{ !auth.isAuthenticated() ? 'Sign up' : access.paid() ? 'Connect' : 'Upgrade' }}</span>
         </button>
         <button class="demo-banner__exit" type="button" (click)="exitDemo()" [disabled]="demo.transitioning()">Exit demo</button>
     </div>

@@ -8,6 +8,7 @@
         </svg>
     </span>
     <span class="sessions__summary">{{ title() }}</span>
+    <span class="sessions__summary sessions__summary--compact">{{ compactTitle() }}</span>
     <span class="sessions__countdown">{{ detail() }}</span>
     <span class="sessions__strips" aria-hidden="true">
         @for (session of snapshot()?.active; track session.definition.id) {

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessPolicyService } from '../../../core/services/access-policy.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { DemoModeService } from '../../../core/services/demo-mode.service';
+import { ThemeService } from '../../../core/services/theme.service';
 import { MobileNavComponent } from './mobile-nav.component';
 
 @Component({ template: '' })
@@ -17,6 +18,7 @@ describe('mobile navigation', () => {
     let desktop = false;
 
     beforeEach(() => {
+        const isDark = signal(true);
         paid.set(false); logout.mockClear(); desktop = false;
         vi.stubGlobal('matchMedia', vi.fn(() => ({
             get matches() { return desktop; },
@@ -35,6 +37,7 @@ describe('mobile navigation', () => {
             ]),
             { provide: AccessPolicyService, useValue: { canOpen: () => paid() } },
             { provide: AuthService, useValue: { logout, isAuthenticated: signal(true) } },
+            { provide: ThemeService, useValue: { isDark, toggle: () => isDark.update(dark => !dark) } },
             { provide: DemoModeService, useValue: { active: signal(false), enter: vi.fn(), exit: vi.fn() } },
         ] });
     });
@@ -100,6 +103,19 @@ describe('mobile navigation', () => {
         component.openMore(); desktop = true; resized!();
         expect(dialog.close).toHaveBeenCalledOnce();
         expect(component.moreOpen()).toBe(false);
+    });
+
+    it('switches the shared theme without leaving More and links to the two settings pages separately', () => {
+        const { fixture, component, dialog } = setup();
+        component.openMore(); fixture.detectChanges();
+        const toggle = dialog.querySelector<HTMLButtonElement>('button[role="switch"]')!;
+        expect(toggle.getAttribute('aria-checked')).toBe('true');
+        toggle.click(); fixture.detectChanges();
+        expect(TestBed.inject(ThemeService).isDark()).toBe(false);
+        expect(toggle.getAttribute('aria-checked')).toBe('false');
+        expect(component.moreOpen()).toBe(true);
+        expect(dialog.querySelector('a[href="/account/alerts"]')?.textContent).toContain('Alerts');
+        expect(dialog.querySelector('a[href="/account/ai"]')?.textContent).toContain('AI');
     });
 
     it('uses the existing sign-out flow', async () => {

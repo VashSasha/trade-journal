@@ -11,7 +11,7 @@
   </div>
   <div class="app-header__tools" role="group" aria-label="Workspace controls">
     <app-master-sound-toggle/>
-    <button type="button" class="app-header__icon-btn" (click)="theme.toggle()"
+    <button type="button" class="app-header__icon-btn app-header__theme-btn" (click)="theme.toggle()"
             [attr.aria-label]="theme.isDark() ? 'Switch to light mode' : 'Switch to dark mode'"
             [title]="theme.isDark() ? 'Switch to light mode' : 'Switch to dark mode'">
       @if (theme.isDark()) {

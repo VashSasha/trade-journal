@@ -31,13 +31,17 @@
             <a routerLink="/reports" routerLinkActive="is-active" ariaCurrentWhenActive="page">
                 AI Analyzer @if (!access.canOpen('ai')) { <span>Upgrade</span> }
             </a>
-            <a routerLink="/account/alerts" routerLinkActive="is-active" ariaCurrentWhenActive="page">Live coach & sounds</a>
+            <a routerLink="/account/ai" routerLinkActive="is-active" ariaCurrentWhenActive="page">AI &amp; coaching</a>
+            <a routerLink="/account/alerts" routerLinkActive="is-active" ariaCurrentWhenActive="page">Alerts &amp; sounds</a>
             <a routerLink="/account/integrations" routerLinkActive="is-active" ariaCurrentWhenActive="page">
                 Broker connections @if (!access.canOpen('broker')) { <span>Upgrade</span> }
             </a>
             <a routerLink="/account/plan" routerLinkActive="is-active" ariaCurrentWhenActive="page">Plan & billing</a>
             <a routerLink="/account/profile" routerLinkActive="is-active" ariaCurrentWhenActive="page">Settings</a>
         </nav>
+        <button type="button" class="mobile-more__theme" role="switch" [attr.aria-checked]="theme.isDark()" (click)="theme.toggle()">
+            Dark mode <span aria-hidden="true">{{ theme.isDark() ? 'On' : 'Off' }}</span>
+        </button>
         <div class="mobile-more__footer">
             <button type="button" (click)="closeMore(); demo.active() ? demo.exit() : demo.enter()">
                 {{ demo.active() ? 'Leave demo' : 'Try demo' }}

@@ -68,7 +68,7 @@
     <button #launcher type="button" class="coach-widget__launcher" [attr.aria-expanded]="open()" aria-haspopup="dialog"
             [attr.aria-label]="'Live Coach' + (unread() ? ', ' + unread() + ' unread observations' : '')" (click)="toggle()">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path stroke-linecap="round" d="M4 10v4m4-8v12m4-15v18m4-15v12m4-8v4"/></svg>
-        <span>Live Coach</span>
+        <span class="coach-widget__launcher-label">Live Coach</span>
         @if (!open() && unread()) { <span class="coach-widget__badge">{{ unread() }}</span> }
     </button>
 </div>

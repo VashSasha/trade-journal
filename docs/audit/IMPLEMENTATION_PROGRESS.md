@@ -100,6 +100,14 @@ Commit references are recorded in subsequent entries. For the latest batch use
   no new schema or policies. Confirmed owner/key indexes in local migrations.
   Request counts are fixture results, not measured production latency.
 
+- **B10 · Mobile workspace** (B09: `9a8798e`). Header height in the phone
+  demo fell from 122px to 69px. Retained the account, session, master sound and
+  market controls. More now offers the shared theme switch and distinct AI and
+  alerts links; the launcher retains its accessible name. One failing test then
+  **48 passed**. Isolated Chrome demo checks at 320, 390 and 1440px, light/dark.
+  Fixed clipped overlapping sessions on the second pass. Checked the account and
+  session panels, More, Escape and theme switching. No external traffic required.
+
 ## Remaining / gates
 
 - Check cached options, durable writes and realized equity calculations.

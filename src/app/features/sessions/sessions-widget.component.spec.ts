@@ -27,6 +27,8 @@ describe('Sessions widget', () => {
     it('renders independently with overlap progress and explicit reference-window caveats', () => {
         const { element, widget } = setup();
         expect(widget.title()).toBe('London + New York');
+        expect(widget.compactTitle()).toBe('LDN + NY');
+        expect(widget.triggerLabel()).toContain('London + New York');
         expect(widget.detail()).toBe('London ends in 2h');
         expect(element.querySelectorAll('[role="progressbar"]')).toHaveLength(3);
         expect(element.textContent).toContain('holidays, maintenance and early closes are not');
