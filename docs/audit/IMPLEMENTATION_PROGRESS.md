@@ -125,6 +125,14 @@ Commit references are recorded in subsequent entries. For the latest batch use
   overnight entries; **34 passed**. Checked the Analytics demo at 390/1280px.
   This keeps the existing net vs. gross fallback rules, not a fee migration.
 
+- **B13 · Theme legibility** (B12: `af68ece`). The light Analytics Short
+  badge put red on red. Apply existing paired direction tokens to text and
+  badges across Analytics, Recent Trades and daily reviews, keeping chart
+  fill colors separate. Size the comparison by widget width. **19 targeted tests
+  passed**. Chrome at 390px and 1280px: measured long/short label contrast
+  **6.81/7.60** light, **9.42/6.12** dark. This is a spot check, not a claim
+  of app-wide accessibility conformance.
+
 ## Remaining / gates
 
 - Check cached options, durable writes and realized equity calculations.

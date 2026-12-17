@@ -509,7 +509,7 @@
         letter-spacing: 0.01em;
 
         &--good {
-            background: var(--color-positive-subtle);
+            background: var(--color-direction-long-bg);
             color: var(--color-direction-long-text);
         }
 
@@ -520,7 +520,7 @@
         }
 
         &--bad {
-            background: var(--color-negative-subtle);
+            background: var(--color-direction-short-bg);
             color: var(--color-direction-short-text);
         }
     }

@@ -147,8 +147,8 @@
         &[data-tone='negative-3'] { background: color-mix(in srgb, var(--color-negative) 18%, var(--color-bg-surface)); }
         &[data-tone='negative-4'] { background: color-mix(in srgb, var(--color-negative) 25%, var(--color-bg-surface)); }
 
-        &[data-tone^='positive'] strong { color: var(--color-positive); }
-        &[data-tone^='negative'] strong { color: var(--color-negative); }
+        &[data-tone^='positive'] strong { color: var(--color-direction-long-text); }
+        &[data-tone^='negative'] strong { color: var(--color-direction-short-text); }
     }
 
     &__month-label {
@@ -180,8 +180,8 @@
             font-size: 0.55rem;
         }
 
-        &--positive strong { color: var(--color-positive); }
-        &--negative strong { color: var(--color-negative); }
+        &--positive strong { color: var(--color-direction-long-text); }
+        &--negative strong { color: var(--color-direction-short-text); }
     }
 
     &__empty {
