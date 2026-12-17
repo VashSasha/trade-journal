@@ -1,42 +1,55 @@
-:host {
-  display: block;
-  min-width: 0;
-  container-type: inline-size;
-}
-
+:host { display: block; min-width: 0; container-type: inline-size; }
 .perf-charts {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1.5rem;
-  margin-bottom: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+
+    &__curve { min-width: 0; height: clamp(12rem, 30cqi, 16rem); }
 }
 
-@container (min-width: 50rem) {
-  .perf-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.outcomes {
+    border-top: 1px solid var(--color-border);
+    padding-top: 1rem;
+    font-size: .8125rem;
+    color: var(--color-text-secondary);
+    font-variant-numeric: tabular-nums;
+
+    &__title, &__counts div {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: .5rem;
+    }
+    &__title { margin: 0; font-size: .875rem; font-weight: 600; color: var(--color-text-primary); }
+    &__bar {
+        display: flex;
+        overflow: hidden;
+        height: .5rem;
+        background: var(--color-text-muted);
+        border-radius: .25rem;
+        margin: .875rem 0;
+        span { flex-basis: 0; }
+    }
+    &__wins { background: var(--color-positive); }
+    &__losses { background: var(--color-direction-short-text); }
+    &__counts {
+        display: grid;
+        gap: .625rem;
+        margin: 0;
+        dd { margin: 0; font-weight: 600; color: var(--color-text-primary); }
+        div:first-child dd { color: var(--color-direction-long-text); }
+        div:nth-child(2) dd { color: var(--color-direction-short-text); }
+    }
 }
 
-.perf-charts__card {
-  min-width: 0;
-  background: var(--color-bg-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 0.5rem;
-  padding: 1.5rem;
-}
-
-.perf-charts__title {
-  font-size: 1.125rem;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin-bottom: 1rem;
-}
-
-.perf-charts__canvas-wrap {
-  height: 16rem;
-}
-
-@media (max-width: 700px) {
-  .perf-charts { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
-  .perf-charts__card { padding: 0; border: 0; }
-  .perf-charts__title { font-size: 0.8rem; margin-bottom: 0.65rem; color: var(--color-text-secondary); }
-  .perf-charts__canvas-wrap { height: 12rem; }
+@container (min-width: 44rem) {
+    .perf-charts { grid-template-columns: minmax(0, 1fr) minmax(13rem, 26%); gap: 1.5rem; }
+    .outcomes {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        border-top: 0;
+        border-left: 1px solid var(--color-border);
+        padding: 0 0 0 1.5rem;
+    }
 }

@@ -29,7 +29,7 @@ export interface DashboardWidgetPlacement {
 
 export const DASHBOARD_WIDGETS: readonly DashboardWidgetDefinition[] = [
     {
-        id: 'stats', label: 'Performance stats', description: 'P&L, win rate, trades and profit factor',
+        id: 'stats', label: 'Performance stats', description: 'Net P&L, win rate, trades and largest win',
         component: 'app-dashboard-stats-widget', minW: 6, minH: 3, maxH: 10,
     },
     {

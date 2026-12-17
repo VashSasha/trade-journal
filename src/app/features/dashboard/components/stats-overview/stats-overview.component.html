@@ -2,7 +2,7 @@
   <!-- Total P&L -->
   <div class="stat-card" [class.stat-card--positive]="stats.totalPnl > 0" [class.stat-card--negative]="stats.totalPnl < 0">
     <div class="stat-card__body">
-      <div class="stat-card__label">Total P&L</div>
+      <div class="stat-card__label">Net P&amp;L</div>
       <div class="stat-card__value">{{ stats.totalPnl | currency }}</div>
       <div class="stat-card__sub">
         {{ stats.totalPoints >= 0 ? '+' : '' }}{{ stats.totalPoints.toFixed(2) }} points
@@ -34,10 +34,10 @@
   </div>
 
   <!-- Best Trade -->
-  <div class="stat-card stat-card--positive">
+  <div class="stat-card" [class.stat-card--positive]="stats.winningTrades > 0">
     <div class="stat-card__body">
-      <div class="stat-card__label">Best trade</div>
-      <div class="stat-card__value">{{ stats.largestWin | currency }}</div>
+      <div class="stat-card__label">Largest win</div>
+      <div class="stat-card__value">{{ stats.winningTrades ? (stats.largestWin | currency) : '—' }}</div>
     </div>
   </div>
 </div>

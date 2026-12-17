@@ -108,6 +108,15 @@ Commit references are recorded in subsequent entries. For the latest batch use
   Fixed clipped overlapping sessions on the second pass. Checked the account and
   session panels, More, Escape and theme switching. No external traffic required.
 
+- **B11 · Dashboard equity and outcomes** (B10: `e33202b`). A regression
+  showed the chart using the settings balance instead of its actual opening
+  point. Fixed the baseline, including a zero opening balance. Replaced the
+  separate delayed two-way canvas with labeled closed outcome counts and a
+  proportional bar that includes break-even trades. Clarified net P&L and
+  largest win, kept saved layouts and the shared equity chart. Two red tests,
+  **31 passed**. Local Chrome demo at 320/390/1440px in both themes; reviewed
+  the chart and checked header and widget bounds. No real-account tests.
+
 ## Remaining / gates
 
 - Check cached options, durable writes and realized equity calculations.
