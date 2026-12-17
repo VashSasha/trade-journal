@@ -1,0 +1,46 @@
+# NVZN improvement implementation
+
+Branch: `release/nvzn-improvements` (local only). Base: `6ff8b60` on
+`release/options-broker-foundation`. Refreshed remote main `d7f4424` has
+the same tree as `9657585`, an ancestor of the release. Branching from the
+release keeps the subsequent Webull, cache and dependency fixes. Pre-existing
+search/landing/CI, CLI state and generated gateway files are outside these commits.
+
+## Evidence and limits — 2026-12-17
+
+There was **no docs/audit directory at baseline** (including fetched main,
+local refs, reflogs and unreachable commit trees). No original finding IDs or
+acceptance criteria were available. This is a working list from the user’s
+priorities, [October review](../security-audit-2026-10-10.md), previous UX
+review and newly reproduced defects, **not** a claim of completing an unseen audit.
+The older cache-owner, storage enumeration, voice control and CI gate fixes
+are already present in source. The separate gateway prototype `b70fa7f`
+is not in this release. Local baseline: 112 Angular suites, 876 passed, 7 TODO.
+Tests here use fixtures, not real customers, broker sessions or provider charges.
+
+## Completed batches
+
+Commit references are recorded in subsequent entries. For the latest batch use
+`git log --oneline 6ff8b60..HEAD -- docs/audit/IMPLEMENTATION_PROGRESS.md`.
+
+- **B01 · P0 · Tradovate ownership.** Four new tests failed on baseline:
+  delayed 401 cleared the wrong token, stale account lists populated a different
+  active connection, Orders polls used a switched connection and a deferred
+  Performance ticket survived a journal-user change. Check original session,
+  broker and credential before sending and applying results. Allow an explicit
+  connection to finish if only the selector changes. Serialize status polls,
+  honor the ticket delay once and omit raw report logging. Isolation + report
+  suites: **44 passed**, including the successful retry. No live broker calls.
+
+## Remaining / gates
+
+- Check cached options, durable writes and realized equity calculations.
+- Limit the legacy broker relay and dormant OAuth path; verify local secret exclusions.
+- Close FIFO test gaps; simplify duplicated logic and reduce redundant reads.
+- Review the responsive shell, Dashboard and demo Journal against the earlier UX review.
+- Separate approval required for any publication, deployment, production data
+  or new infrastructure. Real broker reconciliation, authentication and rate
+  limits at the edge, CSP enforcement, SnapTrade approvals and provider smoke
+  tests are not proven by local tests. Full date-window hydration must preserve
+  all-time balances, offline reconciliation and complete sync. Imported options
+  cash activity is not realized P&L; no speculative product changes.

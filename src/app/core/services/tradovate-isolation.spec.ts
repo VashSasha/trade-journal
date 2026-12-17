@@ -298,6 +298,78 @@ describe('Tradovate credential owner isolation', () => {
         expect(service.expiredConnectionIds()).toEqual([]);
     });
 
+    it('does not expire a different active account when an older read is rejected', async () => {
+        cache('A', [connection(), connection('other')]);
+        const { service, http } = setup('A'); await settle();
+        const read = deferred<void>();
+        http.get.mockReturnValue(from(read.promise.then(() => { throw { status: 401 }; })));
+        const pending = expect(firstValueFrom(service.getCashBalances())).rejects.toMatchObject({ status: 401 });
+        service.setActiveConnection('other');
+        read.resolve();
+        await pending;
+        expect(service.activeConnection()?.token).toBe('dummy-other');
+        expect(service.expiredConnectionIds()).toEqual(['valid']);
+    });
+
+    it('does not populate the active account cache with a previous connection’s response', async () => {
+        cache('A', [connection(), connection('other')]);
+        const { service, http } = setup('A'); await settle();
+        const read = deferred<TradovateConnection['accounts']>();
+        http.get.mockReturnValue(from(read.promise));
+        const pending = expect(firstValueFrom(service.getAccounts())).rejects.toThrow(/connection changed/i);
+        service.setActiveConnection('other');
+        read.resolve(connection().accounts);
+        await pending;
+        expect(service.accounts()).toEqual([]);
+    });
+
+    it('never resumes a delayed Performance ticket under the next journal user', async () => {
+        cache('A', [connection()]);
+        const { service, http, changeUser } = setup('A'); await settle();
+        http.post.mockReturnValueOnce(of('{"p-ticket":"fixture","p-time":2}')).mockReturnValue(of(''));
+        const result = firstValueFrom(service.getPerformanceTrades(
+            new Date(), new Date(), 'Fixture account', 12, 0, undefined, service.activeConnection()!,
+        )).catch((error: Error) => error);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(http.post).toHaveBeenCalledOnce();
+        changeUser('B'); await settle();
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(http.post).toHaveBeenCalledOnce();
+        expect(await result).toMatchObject({ message: expect.stringMatching(/session changed/i) });
+    });
+
+    it('stops a queued Orders poll when the active broker changes', async () => {
+        cache('A', [connection(), connection('other')]);
+        const { service, http } = setup('A'); await settle();
+        http.post.mockReturnValue(of('{"reportId":42}'));
+        http.get.mockReturnValue(of({ status: 'Failed' }));
+        const result = firstValueFrom(service.getHistoricalReportsAPI(new Date())).catch((error: Error) => error);
+        service.setActiveConnection('other');
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(http.get).not.toHaveBeenCalled();
+        expect(await result).toMatchObject({ message: expect.stringMatching(/connection changed/i) });
+    });
+
+    it('polls once at the requested delay for an unchanged, explicitly selected connection', async () => {
+        cache('A', [connection(), connection('other')]);
+        const { service, http } = setup('A'); await settle();
+        http.post.mockReturnValueOnce(of('{"p-ticket":"fixture","p-time":3}'))
+            .mockReturnValueOnce(of('<div class="performance-chart"><h5>Trades</h5><table><tbody></tbody></table></div>'));
+        const result = firstValueFrom(service.getPerformanceTrades(
+            new Date(), new Date(), 'Fixture account', 12, 0, undefined, service.activeConnection()!,
+        ));
+        await vi.advanceTimersByTimeAsync(1);
+        service.setActiveConnection('other');
+        await vi.advanceTimersByTimeAsync(2998);
+        expect(http.post).toHaveBeenCalledOnce();
+        await vi.advanceTimersByTimeAsync(5);
+        expect(http.post).toHaveBeenCalledTimes(2);
+        const headers = http.post.mock.calls[1][2].headers;
+        expect(headers.get('p-ticket')).toBe('fixture');
+        expect(headers.get('Authorization')).toBe('Bearer dummy-valid');
+        expect(await result).toEqual([]);
+    });
+
     it('does not try to renew an already expired token when the app wakes', async () => {
         cache('A', [connection()]);
         const { service, http } = setup('A'); await settle();
