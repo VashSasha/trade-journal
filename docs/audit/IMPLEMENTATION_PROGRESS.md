@@ -141,6 +141,12 @@ Commit references are recorded in subsequent entries. For the latest batch use
   two grouped trades from three rows, with previous/next navigation verified.
   A separate stale-scroll issue from Recent Trades is tracked in the next batch.
 
+- **B15 · Workspace navigation** (B14: `1383872`). A browser trace showed
+  View all opening Daily Journal with 1,165px of stale dashboard scroll. Link
+  to the trade list, and reset the scrolling pane on top-level outlet activation
+  only, not on a filter or query update. Two red tests, **14 passed**. Chrome
+  scrolled demo at 320/390/1280px: both View all and Journal opened at 0px.
+
 ## Remaining / gates
 
 - Check cached options, durable writes and realized equity calculations.
