@@ -20,7 +20,7 @@ Tests here use fixtures, not real customers, broker sessions or provider charges
 
 ## Completed batches
 
-Commit references are recorded in subsequent entries. For the latest batch use
+Commit references are recorded in subsequent entries. For the current history use
 `git log --oneline 6ff8b60..HEAD -- docs/audit/IMPLEMENTATION_PROGRESS.md`.
 
 - **B01 · P0 · Tradovate ownership.** Four new tests failed on baseline:
@@ -173,15 +173,45 @@ Commit references are recorded in subsequent entries. For the latest batch use
   search at 320/390/1280px, including toolbar bounds against the two phone
   controls. The full trade table still intentionally scrolls horizontally.
 
+## Verification at the end of the local pass
+
+Implementation range: `6ff8b60..e69b587` (18 batches, B18: `e69b587`).
+The closing documentation commit contains no further application changes.
+
+- Angular: **929 passed in 118 suites, 0 TODO** (baseline 876 passed, 7 TODO).
+  Reproduce with `npm test -- --watch=false`. The workspace used the existing
+  dependencies; this is not a fresh install or a production bundle verification.
+- Server and voice: **92 passed** offline; type checks passed for the broker
+  pilot and delete-account entry points. Electron, relay and private file checks:
+  **9 passed** with Node 22. Both disposable database scripts passed, including
+  owner separation, billing, AI usage, options deduplication and consent. Commands
+  are in [CI](../../.github/workflows/ci.yml). No hosted database was queried.
+- Tested the local demo in isolated Chrome with external requests blocked.
+  Selected widths: 320, 390, 1280 and 1440px. Visual results and exercised
+  paths are listed per batch. Physical devices and signed-in providers untested.
+- `git diff --check 6ff8b60..HEAD` passed. Reviewed the remaining working tree:
+  the pre-existing search, header policy, landing, CLI and generated file edits
+  remain outside the implementation range. Nothing staged for publication.
+
 ## Remaining / gates
 
-- Check cached options, durable writes and realized equity calculations.
-- Limit the legacy broker relay and dormant OAuth path; verify local secret exclusions.
-- Close FIFO test gaps; simplify duplicated logic and reduce redundant reads.
-- Review the responsive shell, Dashboard and demo Journal against the earlier UX review.
-- Separate approval required for any publication, deployment, production data
-  or new infrastructure. Real broker reconciliation, authentication and rate
-  limits at the edge, CSP enforcement, SnapTrade approvals and provider smoke
-  tests are not proven by local tests. Full date-window hydration must preserve
-  all-time balances, offline reconciliation and complete sync. Imported options
-  cash activity is not realized P&L; no speculative product changes.
+1. **Missing source:** obtain the original audit folder or a revision containing
+   it, map the verified changes to its acceptance criteria and assess any gaps.
+   The local work above covers confirmed findings, not an unseen roadmap.
+2. **Before promotion:** run clean-install CI and the production build, verify
+   broker login/renewal, report ticket polling and large imports against a test
+   provider, and reconcile realized net totals and fees against broker statements.
+   Confirm that the unused callback has no external consumers before rollout.
+3. **Infrastructure decisions:** authenticated gateway, edge rate limits and
+   enforced CSP require an approved rollout and rollback plan. Check the site's
+   existing uncommitted header policy with the owner before editing it. Recheck
+   actual provider permissions, SnapTrade approvals and current dependency
+   advisories before promotion. Local tests cannot attest to hosted controls.
+4. **Data and product boundaries:** no changes to real accounts, recovered
+   write ownership, exchange cutoff policy or trading behavior. History still
+   loads in pages to completion: a date-only fetch needs prior balances,
+   offline reconciliation and full-history sync semantics. Options activity
+   remains separate from realized trade P&L; matching policies need a product
+   decision before changing customer totals.
+
+All work is local. No push, deployment, release or production mutation authorized.
