@@ -38,6 +38,19 @@ export function tradeSessionDay(trade: Trade): string | null {
     return time === null ? null : tradeSessionDateStr(time);
 }
 
+/** One pass per filtered workspace, independent of calendar navigation and note edits. */
+export function groupTradesBySession(trades: readonly Trade[]): ReadonlyMap<string, Trade[]> {
+    const sessions = new Map<string, Trade[]>();
+    for (const trade of trades) {
+        const day = tradeSessionDay(trade);
+        if (!day) continue;
+        const bucket = sessions.get(day);
+        if (bucket) bucket.push(trade);
+        else sessions.set(day, [trade]);
+    }
+    return sessions;
+}
+
 export function computeDayStats(trades: Trade[]): DayStats {
     const closed = trades.filter(t => t.status === 'closed');
     const netPnl = closed.reduce((sum, t) => sum + (t.netPnl ?? t.pnl ?? 0), 0);

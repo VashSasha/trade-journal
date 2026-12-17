@@ -6,17 +6,10 @@ import { AccountService } from '../../../../core/services/account.service';
 import { FilterService } from '../../../../core/services/filter.service';
 import { DemoModeService } from '../../../../core/services/demo-mode.service';
 import { buildTimelineEntry, groupEntriesByMonth, MonthGroup, TimelineEntry } from '../utils/timeline.utils';
-import { tradeSessionDateStr } from '../../../../core/utils/market-holidays';
-import { computeWindowedBalance, tradeSessionDay } from '../../../../core/utils/trade-stats.utils';
+import { tradeSessionDateStr, toDateStr as localDateStr } from '../../../../core/utils/market-holidays';
+import { computeDayStats, computeWindowedBalance, groupTradesBySession } from '../../../../core/utils/trade-stats.utils';
 import { NewsEventTag } from '../../../../core/models/daily-journal.model';
 import { filterTradeAssetClass, injectAssetClassFilter } from '../../../../core/utils/asset-class-filter';
-
-function localDateStr(date: Date): string {
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, '0');
-    const d = String(date.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-}
 
 @Injectable()
 export class JournalFormState {
@@ -54,16 +47,14 @@ export class JournalFormState {
         filterTradeAssetClass(this.filterService.filterTradesIgnoreDateRange(this.tradeService.trades()), this.assetClass())
     );
 
-    dayTrades = computed(() => {
-        const date = this.selectedDate();
-        return this.filteredTrades()
-            .filter(t => tradeSessionDay(t) === date)
-            .sort((a, b) => (b.entryDate ?? '').localeCompare(a.entryDate ?? ''));
-    });
+    private readonly sessions = computed(() => groupTradesBySession(this.filteredTrades()));
 
-    dayPnl = computed(() =>
-        this.dayTrades().reduce((sum, t) => sum + (t.netPnl ?? t.pnl ?? 0), 0)
+    dayTrades = computed(() =>
+        [...(this.sessions().get(this.selectedDate()) ?? [])]
+            .sort((a, b) => (b.entryDate ?? '').localeCompare(a.entryDate ?? ''))
     );
+
+    dayPnl = computed(() => computeDayStats(this.dayTrades()).netPnl);
 
     /**
      * Balance at the START of the selected trading day — what the equity curve
@@ -105,7 +96,7 @@ export class JournalFormState {
         const anchorStr = tradeSessionDateStr(now.toISOString());
         const anchor = new Date(anchorStr + 'T12:00:00');
         const todayStr = anchorStr;
-        const trades = this.filteredTrades();
+        const sessions = this.sessions();
         const entries: TimelineEntry[] = [];
 
         for (let i = 0; i < 60; i++) {
@@ -114,10 +105,10 @@ export class JournalFormState {
             const dateStr = localDateStr(date);
 
             const note = this.journalService.getNoteForDate(dateStr);
-            const dayTrades = trades.filter(t => tradeSessionDay(t) === dateStr);
-            const pnl = dayTrades.reduce((sum, t) => sum + (t.netPnl ?? t.pnl ?? 0), 0);
+            const dayTrades = sessions.get(dateStr);
+            const pnl = dayTrades ? computeDayStats(dayTrades).netPnl : 0;
 
-            entries.push(buildTimelineEntry(date, dateStr, todayStr, note, pnl, dayTrades.length > 0));
+            entries.push(buildTimelineEntry(date, dateStr, todayStr, note, pnl, !!dayTrades));
         }
 
         return entries;

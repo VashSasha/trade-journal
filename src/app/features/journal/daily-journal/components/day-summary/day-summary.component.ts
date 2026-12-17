@@ -356,6 +356,7 @@ Coaching instruction: assess frequency and overtrading from ${activity.decisionC
     const windowTrades: Trade[] = [];
 
     for (const t of all) {
+      if (t.status !== 'closed') continue;
       const key = tradeSessionDay(t);
       if (!key || key >= date) continue; // only days BEFORE today
       const pnl = t.netPnl ?? t.pnl ?? 0;

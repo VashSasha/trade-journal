@@ -84,6 +84,13 @@ Commit references are recorded in subsequent entries. For the latest batch use
   break-even quantities and fractional MNQ points. **11 passed, zero FIFO
   TODOs**. No matcher change was necessary.
 
+- **B08 · Shared session grouping** (B07: `82be5b5`). Two new tests failed:
+  the 60-day timeline rescanned filtered trades for every date and included open
+  P&L in realized totals. Journal and calendar now share one grouping function,
+  cached until filtered data changes. A note edit needs no new trade timestamp
+  reads; closed-only totals also apply to historical coach baselines. Open
+  positions stay visible. **44 passed in five affected suites**.
+
 ## Remaining / gates
 
 - Check cached options, durable writes and realized equity calculations.
