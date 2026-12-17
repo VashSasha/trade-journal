@@ -78,6 +78,12 @@ Commit references are recorded in subsequent entries. For the latest batch use
   **9 Node tests, 92 server tests and both PGlite suites passed**. This is not
   an entropy scan or proof of deployed grants. No secrets were read.
 
+- **B07 · Regression coverage** (B06: `66f0a4e`). Seven FIFO TODOs
+  included one duplicate of a live assertion. Retained that test; exercised
+  oldest-lot pricing, short covers, reversals, opening fills on both sides,
+  break-even quantities and fractional MNQ points. **11 passed, zero FIFO
+  TODOs**. No matcher change was necessary.
+
 ## Remaining / gates
 
 - Check cached options, durable writes and realized equity calculations.

@@ -19,7 +19,6 @@ describe('FifoMatcher', () => {
     });
 
     // --- Direction -----------------------------------------------------------
-    it.todo('realizes a loss when a long is closed below entry');
     it('realizes a loss when a long is closed below entry', () => {
       matcher.addBuy({ price: 21100, quantity: 2 });
       const result = matcher.sell({price: 21000, quantity: 2 });
@@ -29,11 +28,28 @@ describe('FifoMatcher', () => {
       expect(matcher.openQuantity).toBe(0);
     })
 
-    it.todo('matches a short (sell to open, buy to cover) and realizes PnL');
+    it('covers the oldest shorts first, realizes both gains and losses and flips long', () => {
+        matcher.sell({ price: 21_010, quantity: 1 });
+        matcher.sell({ price: 21_000, quantity: 2 });
+        expect(matcher.addBuy({ price: 21_005, quantity: 1 })).toEqual({ realizedPnl: 100, closedQuantity: 1 });
+        expect(matcher.openQuantity).toBe(-2);
+        expect(matcher.addBuy({ price: 21_002, quantity: 3 })).toEqual({ realizedPnl: -80, closedQuantity: 2 });
+        expect(matcher.openQuantity).toBe(1);
+        expect(matcher.sell({ price: 21_003, quantity: 1 })).toEqual({ realizedPnl: 20, closedQuantity: 1 });
+        expect(matcher.openQuantity).toBe(0);
+    });
 
     // --- FIFO ordering -------------------------------------------------------
-    it.todo('closes the OLDEST long lot first when lots have different prices');
-    it.todo('reports zero realized PnL for the opening fill');
+    it('closes the oldest long lot first and preserves the remaining cost basis', () => {
+        matcher.addBuy({ price: 21_000, quantity: 1 });
+        matcher.addBuy({ price: 21_010, quantity: 2 });
+        expect(matcher.sell({ price: 21_002, quantity: 2 })).toEqual({ realizedPnl: -120, closedQuantity: 2 });
+        expect(matcher.sell({ price: 21_013, quantity: 1 })).toEqual({ realizedPnl: 60, closedQuantity: 1 });
+    });
+
+    it.each(['addBuy', 'sell'] as const)('realizes nothing when opening with %s', side => {
+        expect(matcher[side]({ price: 21_000, quantity: 3 })).toEqual({ realizedPnl: 0, closedQuantity: 0 });
+    });
 
     // --- Partial fills / scaling --------------------------------------------
     it('closes part of a lot, leaving the remainder open', () => {
@@ -64,9 +80,17 @@ describe('FifoMatcher', () => {
     })
 
     // --- Position accounting -------------------------------------------------
-    it.todo('tracks openQuantity as fills are added and closed');
-    it.todo('reports closedQuantity separately from realizedPnl');
+    it('counts contracts closed at breakeven separately from P&L', () => {
+        matcher.addBuy({ price: 21_000, quantity: 2 });
+        expect(matcher.openQuantity).toBe(2);
+        expect(matcher.sell({ price: 21_000, quantity: 1 })).toEqual({ realizedPnl: 0, closedQuantity: 1 });
+        expect(matcher.openQuantity).toBe(1);
+    });
 
     // --- Instrument ----------------------------------------------------------
-    it.todo('applies a different pointValue (e.g. MNQ = 2) to realized PnL');
+    it('applies the MNQ point value to fractional-point fills', () => {
+        const mnq = new FifoMatcher(2);
+        mnq.addBuy({ price: 21_000.25, quantity: 3 });
+        expect(mnq.sell({ price: 21_001, quantity: 3 })).toEqual({ realizedPnl: 4.5, closedQuantity: 3 });
+    });
 });
