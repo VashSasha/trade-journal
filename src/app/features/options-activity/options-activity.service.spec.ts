@@ -8,31 +8,95 @@ import { OptionsActivityService } from './options-activity.service';
 
 afterEach(() => TestBed.resetTestingModule());
 
-it('shares account requests within a session but never displays the previous user’s history', async () => {
+function setup() {
     const user = signal('first');
     const allowed = signal(true);
-    const scope = new AbortController();
+    let scope = new AbortController();
     const isCurrent = (operation: UserOperation) => !operation.signal.aborted && user() === operation.userId;
-    const invoke = vi.fn(async () => ({ data: [{ id: user(), label: 'Fixture options account' }], error: null }));
+    const invoke = vi.fn<() => Promise<{ data: unknown; error: unknown }>>()
+        .mockImplementation(async () => ({ data: [{ id: user(), label: 'Fixture options account' }], error: null }));
     TestBed.configureTestingModule({ providers: [
+        { provide: DOCUMENT, useValue: { location: { hostname: 'localhost' } } },
         { provide: SupabaseService, useValue: { client: { functions: { invoke } } } },
         { provide: AccessPolicyService, useValue: {
             canOpen: () => allowed(), capture: () => ({ userId: user(), signal: scope.signal }), isCurrent,
             assertCurrent: (operation: UserOperation) => { if (!isCurrent(operation)) throw new Error('Session changed'); },
         } },
     ] });
-    const service = TestBed.inject(OptionsActivityService);
+    return { service: TestBed.inject(OptionsActivityService), invoke, allowed,
+        switchUser: () => { scope.abort(); scope = new AbortController(); user.set('second'); } };
+}
+
+it('shares account requests within a session but never displays the previous user’s history', async () => {
+    const { service, invoke, allowed, switchUser } = setup();
     await Promise.all([service.loadAccounts(), service.loadAccounts()]);
     await service.loadAccounts();
     expect(invoke).toHaveBeenCalledOnce();
     expect(service.accounts()?.[0].id).toBe('first');
-    user.set('second');
+    switchUser();
     expect(service.accounts()).toBeNull();
     await service.loadAccounts();
     expect(service.accounts()?.[0].id).toBe('second');
     allowed.set(false);
     expect(service.accounts()).toBeNull();
     await service.loadAccounts();
+    expect(invoke).toHaveBeenCalledTimes(2);
+});
+
+it('rejects a saved-account result if the owner changes just before the cache write', async () => {
+    const { service, switchUser } = setup();
+    const pending = service.loadAccounts();
+    await Promise.resolve();
+    switchUser();
+    await expect(pending).rejects.toThrow('Session changed');
+    await service.loadAccounts();
+    expect(service.accounts()?.[0].id).toBe('second');
+});
+
+it('does not let a previous owner’s activity 404 discard the new account load', async () => {
+    const { service, invoke, switchUser } = setup();
+    await service.loadAccounts();
+    invoke.mockResolvedValueOnce({ data: null, error: { context: { status: 404 } } });
+    const oldPage = service.readPage('first', null, 0);
+    // The transport has settled, but the page handler has not processed the 404 yet.
+    await Promise.resolve();
+    switchUser();
+    const fresh = service.loadAccounts();
+    await expect(oldPage).rejects.toThrow('Session changed');
+    await fresh;
+    expect(service.accounts()?.[0].id).toBe('second');
+    await service.loadAccounts();
+    expect(invoke).toHaveBeenCalledTimes(3);
+});
+
+it('still invalidates accounts for the current owner’s activity 404', async () => {
+    const { service, invoke } = setup();
+    await service.loadAccounts();
+    invoke.mockResolvedValueOnce({ data: null, error: { context: { status: 404 } } });
+    await expect(service.readPage('first', null, 0)).rejects.toThrow('no longer available');
+    expect(service.accounts()).toBeNull();
+});
+
+it('rejects an activity page if the owner changes between transport and delivery', async () => {
+    const { service, invoke, switchUser } = setup();
+    await service.loadAccounts();
+    invoke.mockResolvedValueOnce({ data: { rows: [], nextOffset: null }, error: null });
+    const page = service.readPage('first', null, 0);
+    await Promise.resolve();
+    switchUser();
+    await expect(page).rejects.toThrow('Session changed');
+});
+
+it.each(['fresh', 'cached'])('checks ownership when delivering %s broker availability', async source => {
+    const { service, invoke, switchUser } = setup();
+    invoke.mockResolvedValueOnce({ data: ['webull'], error: null });
+    if (source === 'cached') await service.availableBrokers();
+    const brokers = service.availableBrokers();
+    if (source === 'fresh') await Promise.resolve();
+    switchUser();
+    await expect(brokers).rejects.toThrow('Session changed');
+    invoke.mockResolvedValueOnce({ data: ['robinhood'], error: null });
+    expect(await service.availableBrokers()).toEqual(['robinhood']);
     expect(invoke).toHaveBeenCalledTimes(2);
 });
 

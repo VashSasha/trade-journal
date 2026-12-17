@@ -144,10 +144,12 @@ export class RobinhoodPilotService {
         const pending = this.statusRequests.get(broker);
         if (pending && this.isCurrent(pending.scope) && this.isCurrent(scope)) return pending.request;
         const request = this.invoke<PilotStatus>(scope, broker, { action: 'status' }, 25_000,
-            status => this.rememberStatus(scope, broker, status)).finally(() => {
+            status => this.rememberStatus(scope, broker, status));
+        const clear = () => {
             if (this.statusRequests.get(broker)?.request === request) this.statusRequests.delete(broker);
-        });
+        };
         this.statusRequests.set(broker, { scope, request });
+        void request.then(clear, clear);
         return request;
     }
 
@@ -171,10 +173,15 @@ export class RobinhoodPilotService {
         return this.history.allowed() && this.access.isCurrent(scope);
     }
 
+    private assertCurrent(scope: UserOperation): void {
+        if (!this.isCurrent(scope)) throw new Error('The session changed. Please try again.');
+    }
+
     async connect(broker: OptionsBrokerId, termsVersion: string) {
         const scope = this.access.capture();
         this.statusRequests.delete(broker);
         const { url } = await this.invoke<{ url: string | null }>(scope, broker, { action: 'connect', agreeToTerms: true, termsVersion });
+        this.assertCurrent(scope);
         if (url === null) return null;
         // Guard navigation here as well as on the server.
         const next = new URL(url);
@@ -203,14 +210,14 @@ export class RobinhoodPilotService {
             status => this.rememberStatus(scope, broker, status));
     }
 
-    private invoke<T>(scope: UserOperation, broker: OptionsBrokerId | null, body: Record<string, string | boolean>,
+    private async invoke<T>(scope: UserOperation, broker: OptionsBrokerId | null, body: Record<string, string | boolean>,
         timeout = 25_000, onSuccess?: (data: T) => void): Promise<T> {
         // SnapTrade operations hold a server-side lease per user. A background
         // check and a visit to Manage must not race one another for that lease.
         const execute = async () => {
-            if (!this.isCurrent(scope)) throw new Error('The session changed. Please try again.');
+            this.assertCurrent(scope);
             const data = await this.call<T>(broker, body, timeout, scope.signal);
-            if (!this.isCurrent(scope)) throw new Error('The session changed. Please try again.');
+            this.assertCurrent(scope);
             onSuccess?.(data);
             return data;
         };
@@ -218,8 +225,13 @@ export class RobinhoodPilotService {
         const operation = pending && this.isCurrent(pending.scope) ? pending.request.then(execute) : execute();
         const request = operation.then(() => undefined, () => undefined);
         this.brokerQueue = { scope, request };
-        void request.then(() => { if (this.brokerQueue?.request === request) this.brokerQueue = undefined; });
-        return operation;
+        try {
+            return await operation;
+        } finally {
+            if (this.brokerQueue?.request === request) this.brokerQueue = undefined;
+            // A queued result or broker error can outlive the session that started it.
+            this.assertCurrent(scope);
+        }
     }
 
     private async call<T>(broker: OptionsBrokerId | null, body: Record<string, string | boolean>, timeout: number, signal: AbortSignal): Promise<T> {

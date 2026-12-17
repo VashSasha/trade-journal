@@ -50,6 +50,13 @@ Commit references are recorded in subsequent entries. For the latest batch use
   dated views. Initial curve tests also passed in Chicago, UTC and Tokyo.
   Combined Angular run: **901 passed, 7 TODO**, including parallel options tests.
 
+- **B04 · P0 · Options cache delivery** (B03: `b6ea0a5`). Eight stale
+  response tests failed on baseline. A late activity 404 could invalidate
+  the new user’s request. Recheck ownership when delivering cached discovery,
+  status, portal URLs, activity and errors, without extending the 60-second
+  lifetime. **46 tests across seven affected suites passed** with mocked
+  providers. Server plan checks and launch restrictions are unchanged.
+
 ## Remaining / gates
 
 - Check cached options, durable writes and realized equity calculations.
