@@ -155,6 +155,15 @@ Commit references are recorded in subsequent entries. For the latest batch use
   50 → 49 and partial checkbox, then search reset on 390px and 1280px Chrome;
   no real data touched. The phone toolbar overlap needs a layout adjustment.
 
+- **B17 · Spreadsheet export** (B16: `78810d2`). An export regression showed
+  an unquoted symbol adding columns, formula-like text unchanged and a zero exit
+  silently blanked. Quote all text, double embedded quotes, prefix formula-like
+  strings with a tab, preserve negative numbers and zero exits. **4 passed**,
+  including the actual download blob with synthetic rows. This is a spreadsheet
+  export, not a lossless interchange format: a leading tab becomes part of the
+  exported text. No guarantee for every importer or re-save; see the
+  [OWASP CSV guidance](https://owasp.org/www-community/attacks/CSV_Injection).
+
 ## Remaining / gates
 
 - Check cached options, durable writes and realized equity calculations.

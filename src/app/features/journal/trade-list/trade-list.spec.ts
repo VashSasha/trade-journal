@@ -29,7 +29,33 @@ describe('Journal trade list', () => {
             trades, deleteTrades, filters: TestBed.inject(FilterService) };
     }
 
-    afterEach(() => vi.restoreAllMocks());
+    afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+    it('exports only checked rows with quoted text, literal formulas, numeric losses and zero exits', async () => {
+        const { list, trades } = setup();
+        trades.update(rows => [{ ...rows[0], symbol: 'NQ,"June"', setup: '  =1+1',
+            notes: 'first\nsecond "note"', exitPrice: 0, entryPrice: 2, netPnl: -4, quantity: 2 }, rows[1]]);
+        list.selectedTradeIds.set(new Set(['a']));
+        let file: Blob | undefined;
+        vi.stubGlobal('URL', class extends URL {
+            static override createObjectURL(value: Blob) { file = value; return 'blob:mock'; }
+            static override revokeObjectURL() {}
+        });
+        vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+        list.exportSelected();
+        expect(file).toBeDefined();
+        const csv = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(reader.error);
+            reader.readAsText(file!);
+        });
+        expect(csv).toContain('"NQ,""June"""');
+        expect(csv).toContain(',2,0,2,-4,0,');
+        expect(csv).toContain('"\t  =1+1"');
+        expect(csv).toContain('"first\nsecond ""note"""');
+        expect(csv).not.toContain('ES');
+    });
 
     it('never deletes a hidden selection after switching accounts or status', () => {
         const { list, filters, selectAll, deleteTrades } = setup();

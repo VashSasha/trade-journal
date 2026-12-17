@@ -12,6 +12,15 @@ import { OptionsActivityComponent } from '../../options-activity/options-activit
 type SortField = 'symbol' | 'assetType' | 'entryDate' | 'pnl' | 'status';
 type SortDirection = 'asc' | 'desc';
 
+/** Spreadsheet export only. Keep numeric losses numeric; protect text that
+ * could be interpreted as a formula on import, even after trimming spaces. */
+function csvField(value: string | number | undefined): string {
+    if (typeof value === 'number') return String(value);
+    const text = value ?? '';
+    const prefix = /^[\s\u0000-\u001f]*[=+@\-＝＋＠－]/u.test(text) ? '\t' : '';
+    return '"' + prefix + text.replaceAll('"', '""') + '"';
+}
+
 @Component({
     selector: 'app-trade-list',
     standalone: true,
@@ -173,14 +182,14 @@ export class TradeListComponent {
                 t.direction,
                 t.status,
                 t.entryPrice,
-                t.exitPrice || '',
+                t.exitPrice,
                 t.quantity,
-                t.netPnl || 0,
-                t.fees || 0,
-                `"${t.setup?.replace(/"/g, '""') || ''}"`,
-                `"${t.notes?.replace(/"/g, '""') || ''}"`
-            ].join(','))
-        ].join('\n');
+                t.netPnl ?? 0,
+                t.fees ?? 0,
+                t.setup,
+                t.notes
+            ].map(csvField).join(','))
+        ].join('\r\n');
 
         const blob = new Blob([csvContent], { type: 'text/csv' });
         const url = window.URL.createObjectURL(blob);
