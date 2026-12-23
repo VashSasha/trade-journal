@@ -38,6 +38,18 @@ export class SessionsWidgetComponent {
         return !state ? 'Unavailable' : !state.sessions.length ? 'No sessions selected' : state.active.length
             ? state.active.map(s => s.definition.name).join(' + ') : 'Between sessions';
     });
+    readonly compactTitle = computed(() => {
+        const state = this.snapshot();
+        if (!state) return 'No data';
+        if (!state.sessions.length) return 'Off';
+        if (!state.active.length) return 'Between';
+        if (state.active.length === 3) return 'All three';
+        return state.active.map(({ definition }) => {
+            if (definition.id === 'asia') return 'Asia';
+            if (state.active.length === 1) return definition.name;
+            return definition.id === 'london' ? 'LDN' : 'NY';
+        }).join(' + ');
+    });
     readonly detail = computed(() => {
         const state = this.snapshot();
         if (!state) return 'Check your device clock';

@@ -1,5 +1,5 @@
 /** Returns YYYY-MM-DD string for a local Date */
-function toDateStr(date: Date): string {
+export function toDateStr(date: Date): string {
     const y = date.getFullYear();
     const m = String(date.getMonth() + 1).padStart(2, '0');
     const d = String(date.getDate()).padStart(2, '0');
@@ -80,7 +80,7 @@ const cache = new Map<number, Set<string>>();
  * trade at or after 17:00 local belongs to the NEXT calendar day.
  * Used by the calendar heatmap and journal to match Tradovate's session dates.
  */
-export function tradeSessionDateStr(isoDate: string): string {
+export function tradeSessionDateStr(isoDate: string | number): string {
     const d = new Date(isoDate);
     if (d.getHours() >= 17) {
         const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);

@@ -36,11 +36,11 @@ export class DashboardStatsWidgetComponent extends BaseWidget {
         <app-dashboard-widget-frame widgetId="performance" label="Performance overview">
             <section class="performance-widget">
                 <header class="performance-widget__header">
-                    <h2>Performance overview</h2>
-                    <div class="performance-widget__tabs" aria-label="Equity curve grouping">
+                    <h2>Equity curve</h2>
+                    <div class="performance-widget__tabs" role="group" aria-label="Equity curve grouping">
                         @for (option of options; track option.value) {
                             <button type="button" [class.is-active]="view() === option.value"
-                                (click)="view.set(option.value)">{{ option.label }}</button>
+                                [attr.aria-pressed]="view() === option.value" (click)="view.set(option.value)">{{ option.label }}</button>
                         }
                     </div>
                 </header>

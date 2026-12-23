@@ -1,0 +1,40 @@
+@let result = view();
+@if (loading() || result?.available || result?.incomplete || result?.rows?.length) {
+    <section class="options-connections" aria-labelledby="options-connections-title" [attr.aria-busy]="loading()">
+        <h3 id="options-connections-title" class="options-connections__title">Options connections</h3>
+        @if (result?.rows?.length) {
+            <ul class="options-connections__list">
+                @for (connection of result?.rows ?? []; track connection.broker.id) {
+                    <li class="options-connections__row">
+                        <img [src]="connection.broker.logo" alt="" width="28" height="28" />
+                        <div class="options-connections__identity">
+                            <strong>{{ connection.broker.name }}</strong>
+                            <div class="options-connections__status">
+                                <span [class.options-connections__status--connected]="connection.phase === 'connected'">{{ labels[connection.phase] }}</span>
+                                @if (connection.phase === 'connected') {
+                                    <span>{{ connection.accountCount ? connection.accountCount + (connection.accountCount === 1 ? ' account' : ' accounts') : 'Waiting for accounts' }}</span>
+                                }
+                            </div>
+                        </div>
+                        <a class="btn-secondary options-connections__manage"
+                           [routerLink]="['/account/integrations', connection.broker.id]"
+                           [attr.aria-label]="'Manage ' + connection.broker.name">Manage</a>
+                    </li>
+                }
+            </ul>
+        } @else if (loading()) {
+            <p class="options-connections__placeholder" role="status">
+                <span class="options-connections__spinner" aria-hidden="true"></span>
+                Checking options connections…
+            </p>
+        } @else if (!result?.incomplete) {
+            <p class="options-connections__placeholder" role="status">No options brokers connected. Use Add broker to get started.</p>
+        }
+        @if (result?.incomplete && (!loading() || result?.rows?.length)) {
+            <div class="options-connections__notice" [class.options-connections__notice--inline]="!!result?.rows?.length">
+                <span role="status">{{ result?.rows?.length ? 'Some connections couldn’t be checked.' : 'Couldn’t check your options connections.' }}</span>
+                <button type="button" class="btn-secondary" [disabled]="loading()" (click)="refresh()">{{ loading() ? 'Checking…' : 'Retry' }}</button>
+            </div>
+        }
+    </section>
+}

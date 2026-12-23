@@ -44,8 +44,8 @@ jobs:
       - name: Test Angular app
         run: npm test -- --watch=false
 
-      - name: Test Electron security
-        run: node --test electron/security.test.js
+      - name: Test Electron, broker bridge and environment file safeguards
+        run: node --test electron/security.test.js tradovate-proxy/worker.test.mjs scripts/test-secret-files.mjs
 
       - name: Set up Deno
         uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
@@ -66,6 +66,7 @@ jobs:
           DENO_NO_PACKAGE_JSON: '1'
         run: |
           deno check --no-lock --node-modules-dir=none supabase/functions/robinhood-pilot/index.ts supabase/functions/delete-account/index.ts
+          deno run --no-prompt --no-lock --node-modules-dir=none --allow-read --allow-env scripts/test-database.ts
           deno run --no-prompt --no-lock --node-modules-dir=none --allow-read --allow-env scripts/test-options-broker-import.ts
 
       - name: Build web app

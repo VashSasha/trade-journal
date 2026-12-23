@@ -101,8 +101,8 @@ export class UserDataService {
             clearUserCache();
             this.repo.clearQueue();
             this.resetSignals();
+            this.claimCache(userId);
         }
-        localStorage.setItem(CACHE_KEYS.owner, JSON.stringify(userId));
 
         try {
             // Normal cloud users do not wait for a settings request before the
@@ -155,6 +155,22 @@ export class UserDataService {
             this.loadedForUser = null; // allow a later retry to re-run the load
             console.warn('Cloud data load failed — running from local cache.', err);
         }
+    }
+
+    private claimCache(userId: string): void {
+        // The repo already migrated owner-known writes at startup. Leaving an
+        // unclaimed queue beside a new owner would replay it as them on restart.
+        const legacy = localStorage.getItem(CACHE_KEYS.queue);
+        if (legacy !== null) {
+            try {
+                localStorage.setItem(`${CACHE_KEYS.queue}:unowned:${crypto.randomUUID()}`, legacy);
+                localStorage.removeItem(CACHE_KEYS.queue);
+            } catch {
+                // Keep the original for manual recovery and leave the cache unowned.
+                return;
+            }
+        }
+        localStorage.setItem(CACHE_KEYS.owner, JSON.stringify(userId));
     }
 
     /** Keep only this startup's complete snapshots, never a shared stale-value cache. */

@@ -12,6 +12,7 @@ import { TradeService } from '../../../../core/services/trade.service';
 import { DemoModeService } from '../../../../core/services/demo-mode.service';
 import { UserSessionService } from '../../../../core/services/user-session.service';
 import { BrokerSyncStatusComponent } from '../../sync-status/broker-sync-status.component';
+import { OptionsActivityService } from '../../../options-activity/options-activity.service';
 
 @Component({ selector: 'app-broker-sync-status', standalone: true, template: '' })
 class SyncStatusStub {}
@@ -21,7 +22,8 @@ describe('broker connections layout', () => {
 
     it('opens the broker picker, then the provider form, above existing connections', async () => {
         TestBed.configureTestingModule({ providers: [
-            { provide: Router, useValue: {} },
+            { provide: Router, useValue: { navigate: vi.fn(async () => true) } },
+            { provide: OptionsActivityService, useValue: { availableBrokers: async () => ['robinhood', 'webull'], allowed: () => true } },
             { provide: DemoModeService, useValue: {} },
             { provide: TradovateService, useValue: { settingsConnections: signal([
                 { id: 'broker', name: 'Existing broker', token: 'fixture', config: { environment: 'demo' }, accounts: [] },
@@ -43,7 +45,7 @@ describe('broker connections layout', () => {
         const connections = root.querySelector('.tv-settings__section')!;
         const add = root.querySelector<HTMLButtonElement>('.tv-settings__add-btn')!;
         expect(add.closest('.tv-settings__header')).not.toBeNull();
-        expect(add.textContent?.trim()).toBe('Add connection');
+        expect(add.textContent?.trim()).toBe('Add broker');
         expect(add.querySelector('p')).toBeNull();
         expect(add.compareDocumentPosition(connections) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         add.click(); fixture.detectChanges();
@@ -57,6 +59,9 @@ describe('broker connections layout', () => {
         expect(document.activeElement).toBe(root.querySelector('.tv-settings__form-title'));
         expect(root.querySelector('.tv-settings__provider img')?.getAttribute('src')).toBe('/brokers/tradovate-icon.png');
         expect(root.querySelector('.tv-settings__conn-name')?.textContent).toContain('Existing broker');
+        expect(root.querySelector<HTMLDetailsElement>('.tv-settings__connection')?.open).toBe(false);
+        expect(root.querySelector<HTMLDetailsElement>('.tv-settings__sync-panel')?.open).toBe(false);
+        expect(root.textContent).not.toContain('Reset All Trades');
 
         fixture.componentInstance.configForm.patchValue({ username: 'private-user', password: 'temporary-secret' });
         fixture.componentInstance.showSecret.set(true);
@@ -76,6 +81,10 @@ describe('broker connections layout', () => {
 
         root.querySelector<HTMLButtonElement>('.tv-settings__add-btn')!.click(); fixture.detectChanges();
         expect(root.querySelector('app-broker-picker')).not.toBeNull();
+        expect(root.querySelector('form')).toBeNull();
+        await fixture.whenStable(); fixture.detectChanges();
+        root.querySelector<HTMLButtonElement>('[aria-label="Connect Webull US"]')!.click(); fixture.detectChanges();
+        expect(TestBed.inject(Router).navigate).toHaveBeenCalledExactlyOnceWith(['/account/integrations', 'webull']);
         expect(root.querySelector('form')).toBeNull();
         root.querySelector<HTMLButtonElement>('.broker-picker__close')!.click(); fixture.detectChanges();
         expect(root.querySelector('app-broker-picker')).toBeNull();

@@ -26,8 +26,9 @@
         </div>
         }
 
-        <main class="app-content" cdkScrollable>
-            @if (!demo.transitioning() && pageAllowed()) { <router-outlet /> }
+        <main #content class="app-content" cdkScrollable>
+            <!-- The scrolling surface is this pane, not the window. Keep same-page filters in place. -->
+            @if (!demo.transitioning() && pageAllowed()) { <router-outlet (activate)="content.scrollTop = 0" /> }
         </main>
 
         <app-mobile-nav />

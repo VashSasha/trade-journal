@@ -23,9 +23,10 @@ function setup(options: { consent?: boolean; links?: unknown[]; results?: unknow
     const provider: SnapTradePilotClient = {
         listConnections: () => { calls.push('connections'); return Promise.resolve(options.links ?? [link]); },
         listAccounts: () => { calls.push('accounts'); return Promise.resolve({ results: options.results ?? [investment] }); },
-        openRobinhoodPortal: (redirect, reconnect) => {
+        openPortal: (broker, origin, reconnect) => {
             calls.push('portal');
-            assert.equal(redirect, `${ORIGIN}${PILOT_ROUTE}`);
+            assert.equal(broker, 'robinhood');
+            assert.equal(origin, ORIGIN);
             if (options.links?.length) assert.equal(reconnect, oldId);
             return Promise.resolve(PORTAL);
         },
@@ -79,6 +80,7 @@ Deno.test('pilot is opt-in with exact owner and origin; no provider calls for de
     assert.equal(closed.headers.get('Cache-Control'), 'no-store');
     const { call, calls } = setup();
     assert.equal((await call(connect, 'other-token')).status, 404);
+    assert.equal((await call({ ...connect, broker: 'webull' })).status, 404);
     assert.equal((await call(connect, 'bad-token')).status, 401);
     assert.equal((await call(connect, 'pilot-token', 'http://localhost:4200')).status, 404);
     assert.deepEqual(calls, []);
@@ -112,7 +114,7 @@ Deno.test('reconnect uses only the verified disabled read-only connection, not a
 
 Deno.test('only live investment accounts of the authorized Robinhood connection are surfaced, without sensitive fields', async () => {
     const { call } = setup({ consent: true, links: [link, { ...link, id: oldId, disabled: true },
-        { ...link, id: otherId, brokerage: { slug: 'WEBULLUS' } }], results: [
+        { ...link, id: otherId, brokerage: { slug: 'WEBULL' } }], results: [
         investment, { ...investment, kind: 'deposit', is_paper: undefined }, { ...investment, is_paper: true },
         { ...investment, connection_id: oldId }, { ...investment, connection_id: otherId },
     ] });
@@ -166,7 +168,7 @@ Deno.test('SnapTrade signs the exact query and canonical body, requesting read-o
         }
         return Promise.resolve(Response.json(init?.method === 'POST' ? { redirectURI: PORTAL } : {}));
     }, () => 1_781_111_111_000);
-    assert.equal(await client.openRobinhoodPortal(`${ORIGIN}${PILOT_ROUTE}`, oldId), PORTAL);
+    assert.equal(await client.openPortal('robinhood', ORIGIN, oldId), PORTAL);
     await client.listConnections();
     await client.listAccounts();
     await client.readTransactions({ accountId: account.providerAccountId, offset: 0, limit: 250, ...window });
@@ -176,9 +178,9 @@ Deno.test('SnapTrade signs the exact query and canonical body, requesting read-o
 Deno.test('transport rejects redirected portal hosts and sanitizes private provider request failures', async () => {
     const creds = { clientId: 'test', consumerKey: 'test', userId: 'test', userSecret: 'test' };
     const malicious = createSnapTradePilotClient(creds, () => Promise.resolve(Response.json({ redirectURI: 'https://app.snaptrade.com.evil.test/snapTrade/redeemToken?token=test' })));
-    await assert.rejects(malicious.openRobinhoodPortal(ORIGIN), /Could not open/);
+    await assert.rejects(malicious.openPortal('robinhood', ORIGIN), /Could not open/);
     const failure = createSnapTradePilotClient(creds, () => Promise.reject(new Error('private-request-details')));
-    await assert.rejects(failure.listAccounts(), { message: 'Could not reach your Robinhood data. Try again or check the pilot setup.' });
+    await assert.rejects(failure.listAccounts(), { message: 'Could not reach SnapTrade. Try again or check the pilot setup.' });
     const limited = createSnapTradePilotClient(creds, () => Promise.resolve(Response.json({ detail: 'private' }, { status: 429 })));
     await assert.rejects(limited.listAccounts(), { status: 429 });
 });

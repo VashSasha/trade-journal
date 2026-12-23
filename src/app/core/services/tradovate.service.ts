@@ -1,7 +1,7 @@
 import { DestroyRef, Injectable, signal, computed, effect, inject, isDevMode, untracked } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Observable, throwError, of, timer, forkJoin, from, firstValueFrom, defer } from 'rxjs';
-import { catchError, map, switchMap, tap, takeWhile, mergeMap, filter, concatMap, reduce, timeout, finalize, share } from 'rxjs/operators';
+import { catchError, map, switchMap, tap, takeWhile, exhaustMap, filter, concatMap, reduce, timeout, finalize, share } from 'rxjs/operators';
 import { AuthService } from './auth.service';
 import { SupabaseService } from './supabase.service';
 import { TradingAccountsService } from './trading-accounts.service';
@@ -280,8 +280,7 @@ export class TradovateService {
 
     /**
      * Parse + sanitize a stored connections array. Scrubs OAuth client
-     * credentials persisted by older versions — the token exchange now runs
-     * server-side (tradovate-proxy /oauth/token) and secrets must not live in
+     * credentials persisted by older versions. Secrets must not live in
      * storage. Returns null on malformed JSON.
      */
     private parseStoredConnections(raw: string, owner: string): TradovateConnection[] | null {
@@ -921,11 +920,6 @@ export class TradovateService {
         return `${this.tradovateProxyOrigin}/${url.replace(/^https?:\/\//, '')}`;
     }
 
-    private getBaseUrl(): string {
-        const config = this.getConfig();
-        return this.proxify(config?.environment === 'live' ? this.liveBaseUrl : this.demoBaseUrl);
-    }
-
     private getRptUrl(): string {
         const config = this.getConfig();
         return this.proxify(config?.environment === 'live' ? this.liveRptUrl : this.demoRptUrl);
@@ -939,15 +933,33 @@ export class TradovateService {
         return this.proxify(conn.config.environment === 'live' ? this.liveRptUrl : this.demoRptUrl);
     }
 
+    /** A request belongs to its original login, even after a timer or reconnect. */
+    private assertRequestOwner(scope: UserOperation, conn: TradovateConnection, activeOnly = false): void {
+        this.userSession.assertCurrent(scope);
+        const current = activeOnly ? this.activeConnection() : this.connections().find(c => c.id === conn.id);
+        if (!current || current.id !== conn.id || !this.sameBrokerCredential(conn, current)) {
+            throw new Error('The broker connection changed. Please try again.');
+        }
+    }
+
+    private expireIfCurrent(scope: UserOperation, conn: TradovateConnection): void {
+        if (!this.userSession.isCurrent(scope)) return;
+        const current = this.connections().find(c => c.id === conn.id);
+        if (current && this.sameBrokerCredential(conn, current)) this.markConnectionExpired(conn.id);
+    }
+
     private authGetFor<T>(conn: TradovateConnection, endpoint: string, params?: Record<string, string>,
-        scope = this.captureBroker()): Observable<T> {
+        scope = this.captureBroker(), activeOnly = false): Observable<T> {
         const headers = new HttpHeaders({ 'Authorization': `Bearer ${conn.token}`, 'Accept': 'application/json' });
-        return this.http.get<T>(`${this.getBaseUrlFor(conn)}${endpoint}`, { headers, params }).pipe(
-            tap(() => this.userSession.assertCurrent(scope)),
+        return defer(() => {
+            this.assertRequestOwner(scope, conn, activeOnly);
+            return this.http.get<T>(`${this.getBaseUrlFor(conn)}${endpoint}`, { headers, params });
+        }).pipe(
+            tap(() => this.assertRequestOwner(scope, conn, activeOnly)),
             catchError(err => {
-                const current = this.connections().find(c => c.id === conn.id);
-                if (this.userSession.isCurrent(scope) && err?.status === 401 && current &&
-                    this.sameBrokerCredential(conn, current)) this.markConnectionExpired(conn.id);
+                if (err?.status === 401 || err?.error?.errorText?.toLowerCase?.().includes('expired')) {
+                    this.expireIfCurrent(scope, conn);
+                }
                 return throwError(() => err);
             })
         );
@@ -988,49 +1000,7 @@ export class TradovateService {
             return throwError(() => e);
         }
 
-        return this.http.get<T>(`${this.getBaseUrl()}${endpoint}`, {
-            headers: this.getAuthHeaders(),
-            params
-        }).pipe(
-            tap(() => this.userSession.assertCurrent(scope)),
-            catchError(err => {
-                if (this.userSession.isCurrent(scope) && (err?.status === 401 || err?.error?.errorText?.toLowerCase().includes('expired'))) {
-                    const connId = this.activeConnectionId();
-                    if (connId) this.markConnectionExpired(connId);
-                }
-                return throwError(() => err);
-            })
-        );
-    }
-
-    // Exchange OAuth code for an access token (Live/Funded).
-    // The exchange always goes through the tradovate-proxy Worker's /oauth/token
-    // endpoint — even in Electron, which otherwise calls Tradovate directly —
-    // because the Worker injects the OAuth client credentials from its secrets;
-    // the client never sees or stores the client_secret.
-    exchangeCodeForToken(code: string): Observable<any> {
-        const scope = this.captureBroker();
-        const config = this.getConfig();
-        if (!config) return throwError(() => new Error('Tradovate configuration not found'));
-
-        const body = {
-            code,
-            environment: config.environment === 'live' ? 'live' : 'demo',
-            redirect_uri: window.location.origin + '/settings/tradovate/callback'
-        };
-
-        return this.http.post<TradovateAuthResponse>(`${this.tradovateProxyOrigin}/oauth/token`, body).pipe(
-            tap(() => this.userSession.assertCurrent(scope)),
-            map(res => {
-                if (res.access_token) {
-                    return res;
-                } else if (res.errorText) {
-                    throw new Error(res.errorText);
-                } else {
-                    throw new Error('No access token received');
-                }
-            })
-        );
+        return this.authGetFor<T>(this.activeConnection()!, endpoint, params, scope, true);
     }
 
     // Simple Login - Just username/password, no API credentials needed
@@ -1113,11 +1083,12 @@ export class TradovateService {
 
     /** Broker metadata only; do not guess contract multipliers from a symbol prefix. */
     async getLiveInstrument(connectionId: string, contractId: number): Promise<{ valuePerPoint: number; currency: string }> {
+        const scope = this.captureBroker();
         const connection = this.connections().find(item => item.id === connectionId);
         if (!connection) throw new Error('Broker connection is unavailable.');
         const get = <T>(endpoint: string, id: number) => {
             if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Invalid broker metadata.');
-            return firstValueFrom(this.authGetFor<T>(connection, endpoint, { id: String(id) }));
+            return firstValueFrom(this.authGetFor<T>(connection, endpoint, { id: String(id) }, scope));
         };
         const contract = await get<{ contractMaturityId: number }>('/contract/item', contractId);
         const maturity = await get<{ productId: number }>('/contractMaturity/item', contract.contractMaturityId);
@@ -1405,6 +1376,7 @@ export class TradovateService {
      * Handle p-ticket long-polling for Tradovate Reports API
      */
     private pollWithPTicket(
+        checkOwner: () => void,
         url: string,
         body: any,
         ticket: string,
@@ -1424,7 +1396,9 @@ export class TradovateService {
             .set('p-ticket', ticket);
 
         return timer(waitMs).pipe(
+            tap(checkOwner),
             switchMap(() => this.http.post(url, body, { headers, responseType: 'text' })),
+            tap(checkOwner),
             map((raw: string) => {
                 try { return JSON.parse(raw); } catch { return { data: raw }; }
             }),
@@ -1441,7 +1415,7 @@ export class TradovateService {
                         return throwError(() => new Error(`Tradovate rate limit exceeded. Please wait before syncing again.`));
                     }
                     const nextWait = Math.max((res['p-time'] || 2) * 1000, 2000);
-                    return this.pollWithPTicket(url, body, res['p-ticket'], nextWait, accountId, attempt + 1);
+                    return this.pollWithPTicket(checkOwner, url, body, res['p-ticket'], nextWait, accountId, attempt + 1);
                 }
                 if (res.errorText) {
                     if (isDevMode()) { console.warn(`[TradovateService] p-ticket error: ${res.errorText}`); }
@@ -1469,6 +1443,9 @@ export class TradovateService {
             return throwError(() => e);
         }
 
+        const scope = this.captureBroker();
+        const conn = this.activeConnection()!;
+        const checkOwner = () => this.assertRequestOwner(scope, conn, true);
         const end = endDate || new Date();
         const url = `${this.getRptUrl()}/reports/requestreport`;
         const timezone = -new Date().getTimezoneOffset(); // e.g. -300 for EST
@@ -1494,8 +1471,11 @@ export class TradovateService {
 
         const headers = this.getAuthHeaders().set('Content-Type', 'application/json');
 
-        return this.http.post(url, body, { headers, responseType: 'text' }).pipe(
-            tap((raw: string) => { if (isDevMode()) { console.log(`[TradovateService] Raw report response (${accountName}):`, raw.slice(0, 500)); } }),
+        return defer(() => {
+            checkOwner();
+            return this.http.post(url, body, { headers, responseType: 'text' });
+        }).pipe(
+            tap(checkOwner),
             map((raw: string) => {
                 try {
                     return JSON.parse(raw);
@@ -1504,13 +1484,10 @@ export class TradovateService {
                     return { data: raw };
                 }
             }),
-            switchMap((res: any) => this.handleReportResponse(res, url, body, 0)),
+            switchMap((res: any) => this.handleReportResponse(res, url, body, 0, checkOwner)),
+            tap(checkOwner),
             catchError(err => {
-                console.error(`[TradovateService] Reports API error for account ${accountName}:`, err);
-                if (err?.status === 401 || err?.error?.errorText?.toLowerCase().includes('expired')) {
-                    const connId = this.activeConnectionId();
-                    if (connId) this.markConnectionExpired(connId);
-                }
+                if (this.isAuthError(err)) this.expireIfCurrent(scope, conn);
                 return this.handleReportError(err);
             })
         );
@@ -1519,7 +1496,7 @@ export class TradovateService {
     /**
      * Handle the various response types from the Reports API
      */
-    private handleReportResponse(res: any, url: string, body: any, accountId: number): Observable<any[]> {
+    private handleReportResponse(res: any, url: string, body: any, accountId: number, checkOwner: () => void): Observable<any[]> {
         // Inline CSV data
         if (res.data && typeof res.data === 'string') {
             const fills = this.parseReportCsvResponse(res.data, accountId);
@@ -1531,7 +1508,7 @@ export class TradovateService {
         const reportId = res.reportId || res.id;
         if (reportId) {
             if (isDevMode()) { console.log(`[TradovateService] Report queued (ID: ${reportId}). Polling...`); }
-            return this.pollReportStatus(reportId).pipe(
+            return this.pollReportStatus(reportId, checkOwner).pipe(
                 filter((pollRes: any) => typeof pollRes === 'string' && pollRes.length > 0),
                 map((csv: string) => this.parseReportCsvResponse(csv, accountId))
             );
@@ -1541,7 +1518,7 @@ export class TradovateService {
         const pTicket = res['p-ticket'];
         if (pTicket) {
             const waitMs = Math.max((res['p-time'] || 2) * 1000, 2000);
-            return this.pollWithPTicket(url, body, pTicket, waitMs, accountId);
+            return this.pollWithPTicket(checkOwner, url, body, pTicket, waitMs, accountId);
         }
 
         // Error response — flag auth errors so callers can bail out immediately
@@ -1550,8 +1527,6 @@ export class TradovateService {
             const isAuth = msg.toLowerCase().includes('expired') || msg.toLowerCase().includes('unauthorized');
             const err = new Error(`Report API: ${msg}`);
             if (isAuth) {
-                const connId = this.activeConnectionId();
-                if (connId) this.markConnectionExpired(connId);
                 (err as any).isAuthError = true;
             }
             return throwError(() => err);
@@ -1587,7 +1562,7 @@ export class TradovateService {
         return throwError(() => err instanceof Error ? err : new Error('Historical report failed. Please retry; your saved trades are unchanged.'));
     }
 
-    private pollReportStatus(reportId: number): Observable<any> {
+    private pollReportStatus(reportId: number, checkOwner: () => void): Observable<any> {
         try {
             this.requireToken();
         } catch (e) {
@@ -1598,7 +1573,8 @@ export class TradovateService {
         let pollCount = 0;
 
         return timer(1000, 2000).pipe(
-            mergeMap(() => {
+            exhaustMap(() => {
+                checkOwner();
                 if (++pollCount > MAX_POLLS) {
                     return throwError(() => new Error(`Report ${reportId} polling timed out after ${MAX_POLLS} attempts`));
                 }
@@ -1607,7 +1583,7 @@ export class TradovateService {
                     { headers: this.getAuthHeaders() }
                 );
             }),
-            tap(status => { if (isDevMode()) { console.log(`[TradovateService] Report ${reportId} status:`, status); } }),
+            tap(checkOwner),
             takeWhile(status => status.status !== 'Complete', true),
             switchMap(status => {
                 if (status.status === 'Complete') return this.downloadReport(reportId);
@@ -1878,12 +1854,15 @@ export class TradovateService {
         let headers = new HttpHeaders({ 'Authorization': `Bearer ${token}`, 'Accept': 'application/json', 'Content-Type': 'application/json' });
         if (pTicket) headers = headers.set('p-ticket', pTicket);
 
-        const waitMs = pTicket ? 2000 : 0;
+        const checkOwner = () => {
+            if (requestConnection) this.assertRequestOwner(scope, requestConnection, !conn);
+            else this.userSession.assertCurrent(scope);
+        };
 
-        return timer(waitMs).pipe(
-            tap(() => this.userSession.assertCurrent(scope)),
+        return timer(0).pipe(
+            tap(checkOwner),
             switchMap(() => this.http.post(url, body, { headers, responseType: 'text' })),
-            tap(() => this.userSession.assertCurrent(scope)),
+            tap(checkOwner),
             map((raw: string) => {
                 try { return JSON.parse(raw); } catch { return { data: raw }; }
             }),
@@ -1934,6 +1913,7 @@ export class TradovateService {
                     const nextWait = Math.max((res['p-time'] || 2) * 1000, 2000);
                     if (isDevMode()) { console.log(`[TradovateService] Performance p-ticket poll #${attempt + 1}, waiting ${nextWait / 1000}s...`); }
                     return timer(nextWait).pipe(
+                        tap(checkOwner),
                         switchMap(() => this.getPerformanceTrades(
                             startDate,
                             endDate,

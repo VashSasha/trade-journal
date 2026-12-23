@@ -4,6 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthService } from '../../../core/services/auth.service';
 import { AccessPolicyService } from '../../../core/services/access-policy.service';
 import { DemoModeService } from '../../../core/services/demo-mode.service';
+import { ThemeService } from '../../../core/services/theme.service';
 
 /** Mobile shell navigation; route guards remain the authority for paid pages. */
 @Component({
@@ -17,6 +18,7 @@ import { DemoModeService } from '../../../core/services/demo-mode.service';
 export class MobileNavComponent {
     readonly access = inject(AccessPolicyService);
     readonly demo = inject(DemoModeService);
+    readonly theme = inject(ThemeService);
     readonly auth = inject(AuthService);
     readonly moreOpen = signal(false);
     private readonly router = inject(Router);

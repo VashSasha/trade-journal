@@ -1,6 +1,7 @@
 // Disposable Postgres database. No linked project or provider credentials.
 import { PGlite } from 'npm:@electric-sql/pglite@0.3.14';
 import assert from 'node:assert/strict';
+import { SNAPTRADE_PILOTS } from '../supabase/functions/_shared/brokers/options-brokers.ts';
 import { createOptionImportStore } from '../supabase/functions/_shared/brokers/option-import-store.ts';
 import { PILOT_TERMS_VERSION } from '../supabase/functions/_shared/brokers/robinhood-pilot.ts';
 import { account, feed, transaction, window } from '../supabase/functions/_shared/brokers/snaptrade-transactions.fixture.ts';
@@ -13,6 +14,7 @@ const firstLease = '55555555-5555-4555-8555-555555555555';
 const secondLease = '66666666-6666-4666-8666-666666666666';
 const enrolledOwner = '77777777-7777-4777-8777-777777777777';
 const erasingOwner = '88888888-8888-4888-8888-888888888888';
+const webullAccount = '99999999-9999-4999-8999-999999999999';
 const migrate = async (file: string) => db.exec(await Deno.readTextFile(new URL(`../supabase/migrations/${file}.sql`, import.meta.url)));
 const query = async (sql: string, args: unknown[] = []) => (await db.query(sql, args)).rows;
 const rpc = (user: string, broker: string, vendorId: string, json: unknown) => query(
@@ -55,6 +57,8 @@ try {
     await migrate('20261204054451_robinhood_beta_members');
     await migrate('20261207050204_robinhood_beta_open_enrollment');
     await query('insert into public.robinhood_beta_members (user_id, invited) values ($1, true), ($2, false)', [account.userId, otherOwner]);
+    await query('update public.robinhood_beta_members set import_connection_id = $1 where user_id = $2', [otherAccount, account.userId]);
+    await migrate('20261207061955_snaptrade_beta_broker_links');
 
     await db.exec('set role service_role');
     assert.deepEqual(await addMember(enrolledOwner), [{ user_id: enrolledOwner, erasure_pending: false }]);
@@ -67,6 +71,13 @@ try {
     assert.deepEqual(await acquire(erasingOwner, firstLease, true), [{ user_id: erasingOwner, operation_token: firstLease }]);
     await assert.rejects(query('insert into public.robinhood_beta_members (user_id, invited) values ($1, true)', [otherOwner]), /permission denied/);
     assert.deepEqual(await acquire(account.userId, firstLease), [{ user_id: account.userId, operation_token: firstLease }]);
+    assert.deepEqual(await query('select import_connection_id, broker_links from public.robinhood_beta_members where user_id = $1', [account.userId]),
+        [{ import_connection_id: otherAccount, broker_links: {} }]);
+    const brokerLinks = { webull: { import_connection_id: webullAccount, disconnect_connection_id: null, disconnect_queued: false } };
+    assert.deepEqual(await query(`update public.robinhood_beta_members set broker_links = $1::jsonb
+        where user_id = $2 and operation_token = $3 returning import_connection_id, broker_links`,
+        [JSON.stringify(brokerLinks), account.userId, firstLease]), [{ import_connection_id: otherAccount, broker_links: brokerLinks }]);
+    await assert.rejects(query("update public.robinhood_beta_members set broker_links = '[]'::jsonb"), /check constraint/);
     assert.deepEqual(await acquire(account.userId, secondLease), []);
     assert.deepEqual(await acquire(account.userId, secondLease, true), []);
     assert.deepEqual(await acquire(otherOwner, secondLease), []);
@@ -92,6 +103,8 @@ try {
     assert.equal(acceptance.length, 1);
     await saveConsent();
     assert.deepEqual(await query('select * from public.broker_pilot_consents'), acceptance);
+    await query('insert into public.broker_pilot_consents (user_id, terms_version) values ($1, $2)', [account.userId, SNAPTRADE_PILOTS.webull.termsVersion]);
+    assert.equal((await query('select * from public.broker_pilot_consents')).length, 2);
     await assert.rejects(query(`insert into public.broker_pilot_consents (user_id, terms_version, accepted_at)
         values ($1, $2, '2000-01-01T00:00:00Z')`, [otherOwner, PILOT_TERMS_VERSION]), /permission denied/);
     await assert.rejects(query('update public.broker_pilot_consents set accepted_at = now()'), /permission denied/);
@@ -126,6 +139,12 @@ try {
     assert.notEqual(third.accountId, first.accountId);
     assert.equal(second.insertedCount, 2);
     assert.equal(third.insertedCount, 2);
+    const webull = { ...account, broker: 'webull', providerAccountId: webullAccount } as const;
+    const webullImport = await importSnapTradeOptionWindow(webull, window, source, store);
+    assert.notEqual(webullImport.accountId, first.accountId);
+    assert.equal(webullImport.insertedCount, 2);
+    assert.equal((await importSnapTradeOptionWindow(webull, window, source, store)).insertedCount, 0);
+    assert.deepEqual(await query('select broker from public.broker_import_accounts where id = $1', [webullImport.accountId]), [{ broker: 'webull' }]);
 
     const staged = (await query(`select to_jsonb(t) as event from public.broker_option_transactions t
         where user_id = $1 and account_id = $2 limit 1`, [account.userId, first.accountId]))[0].event as Record<string, unknown>;
@@ -153,6 +172,7 @@ try {
         await assert.rejects(rpc(account.userId, account.broker, account.providerAccountId, []), /permission denied/);
         await assert.rejects(acquire(account.userId, firstLease), /permission denied/);
         await assert.rejects(addMember(account.userId), /permission denied/);
+        await assert.rejects(query("update public.robinhood_beta_members set broker_links = '{}'::jsonb"), /permission denied/);
     }
 
     await db.exec('reset role');

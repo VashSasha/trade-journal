@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, DOCUMENT } from '@angular/core';
+import { Component, computed, effect, inject, linkedSignal, signal, DOCUMENT } from '@angular/core';
 import { CurrencyPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { TradeService } from '../../../core/services/trade.service';
@@ -11,6 +11,15 @@ import { OptionsActivityComponent } from '../../options-activity/options-activit
 
 type SortField = 'symbol' | 'assetType' | 'entryDate' | 'pnl' | 'status';
 type SortDirection = 'asc' | 'desc';
+
+/** Spreadsheet export only. Keep numeric losses numeric; protect text that
+ * could be interpreted as a formula on import, even after trimming spaces. */
+function csvField(value: string | number | undefined): string {
+    if (typeof value === 'number') return String(value);
+    const text = value ?? '';
+    const prefix = /^[\s\u0000-\u001f]*[=+@\-＝＋＠－]/u.test(text) ? '\t' : '';
+    return '"' + prefix + text.replaceAll('"', '""') + '"';
+}
 
 @Component({
     selector: 'app-trade-list',
@@ -30,13 +39,6 @@ export class TradeListComponent {
     searchQuery = signal('');
     statusFilter = signal<'all' | 'open' | 'closed' | 'missed'>('all');
     visibleCount = signal(50);
-
-    // Selection Logic
-    selectedTradeIds = signal<Set<string>>(new Set());
-    isAllSelected = computed(() => {
-        const filtered = this.filteredTrades();
-        return filtered.length > 0 && filtered.every(t => this.selectedTradeIds().has(t.id));
-    });
 
     isImporting = this.syncService.isSyncing;
 
@@ -116,6 +118,19 @@ export class TradeListComponent {
     visibleTrades = computed(() => this.filteredTrades().slice(0, this.visibleCount()));
     hasMore = computed(() => this.filteredTrades().length > this.visibleCount());
 
+    // Retain only rows still on screen, including when the same trade ID
+    // appears in another user's workspace. Loading more does not clear checks.
+    readonly selectedTradeIds = linkedSignal<Trade[], Set<string>>({
+        source: this.visibleTrades,
+        computation: (visible, previous) => {
+            if (!previous?.value.size) return new Set<string>();
+            const owners = new Map(previous.source.map(t => [t.id, t.userId]));
+            return new Set(visible
+                .filter(t => previous.value.has(t.id) && owners.get(t.id) === t.userId)
+                .map(t => t.id));
+        },
+    });
+
     // Stats derived from account-filtered trades so they match the table
     stats = computed(() => this.tradeService.calculateStats(this.accountFilteredTrades()));
     missedTradesCount = computed(() => this.accountFilteredTrades().filter(t => t.status === 'missed').length);
@@ -145,45 +160,16 @@ export class TradeListComponent {
         this.visibleCount.set(50);
     }
 
-    deleteTrade(trade: Trade, event: Event): void {
-        event.stopPropagation(); // Prevent row click if we add that later
-        this.tradeService.deleteTrade(trade.id);
-    }
-
-    toggleSelection(id: string, event: Event): void {
-        event.stopPropagation();
-        const current = new Set(this.selectedTradeIds());
-        if (current.has(id)) {
-            current.delete(id);
-        } else {
-            current.add(id);
-        }
-        this.selectedTradeIds.set(current);
-    }
-
-    toggleAll(event: Event): void {
-        const checked = (event.target as HTMLInputElement).checked;
-        const current = new Set(this.selectedTradeIds());
-        const visibleTrades = this.filteredTrades();
-
-        if (checked) {
-            visibleTrades.forEach(t => current.add(t.id));
-        } else {
-            visibleTrades.forEach(t => current.delete(t.id));
-        }
-        this.selectedTradeIds.set(current);
-    }
-
     deleteSelected(): void {
-        if (!confirm(`Delete ${this.selectedTradeIds().size} trades?`)) return;
-
-        this.tradeService.deleteTrades(this.selectedTradeIds());
-        this.selectedTradeIds.set(new Set()); // Clear selection
+        const ids = this.selectedTradeIds();
+        if (!ids.size || !confirm(`Delete ${ids.size} selected trade${ids.size === 1 ? '' : 's'}?`)) return;
+        this.tradeService.deleteTrades(ids);
+        this.selectedTradeIds.set(new Set());
     }
 
     exportSelected(): void {
         const ids = this.selectedTradeIds();
-        const trades = this.allTrades().filter(t => ids.has(t.id));
+        const trades = this.visibleTrades().filter(t => ids.has(t.id));
         if (trades.length === 0) return;
 
         const headers = ['Date', 'Symbol', 'Type', 'Side', 'Status', 'Entry', 'Exit', 'Qty', 'PnL', 'Fees', 'Setup', 'Notes'];
@@ -196,14 +182,14 @@ export class TradeListComponent {
                 t.direction,
                 t.status,
                 t.entryPrice,
-                t.exitPrice || '',
+                t.exitPrice,
                 t.quantity,
-                t.netPnl || 0,
-                t.fees || 0,
-                `"${t.setup?.replace(/"/g, '""') || ''}"`,
-                `"${t.notes?.replace(/"/g, '""') || ''}"`
-            ].join(','))
-        ].join('\n');
+                t.netPnl ?? 0,
+                t.fees ?? 0,
+                t.setup,
+                t.notes
+            ].map(csvField).join(','))
+        ].join('\r\n');
 
         const blob = new Blob([csvContent], { type: 'text/csv' });
         const url = window.URL.createObjectURL(blob);

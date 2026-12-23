@@ -60,6 +60,53 @@ describe('owner-bound persistence', () => {
         expect(owners.every(owner => owner === 'A')).toBe(true);
         expect(owners).toHaveLength(5);
     });
+    it('loads complete reference lists in one request each without counting large histories', async () => {
+        const counts: string[] = [];
+        const calls = new Map<string, number>();
+        client.from = (table: string) => {
+            const first = !calls.has(table);
+            calls.set(table, (calls.get(table) ?? 0) + 1);
+            const query = from(() => ({
+                data: first && !['trades', 'journal_entries'].includes(table) ? [{ id: 'x', connection_id: 'a', account_id: 1 }] : [],
+                error: null, count: counts.includes(table) ? 1 : null,
+            }));
+            query.select = (_: string, opts?: { count: string }) => {
+                if (opts?.count === 'exact') counts.push(table);
+                return query;
+            };
+            return query;
+        };
+        const store = repo();
+        const results = await Promise.all([store.fetchConnections(), store.fetchGoals(),
+            store.fetchTemplates(), store.fetchTradingAccounts(), store.fetchNotes(), store.fetchTrades()]);
+        expect(counts.sort()).toEqual(['goals', 'journal_templates', 'trading_accounts', 'tradovate_connections']);
+        expect(results.map(list => list.length)).toEqual([1, 1, 1, 1, 0, 0]);
+        expect([...calls.values()]).toEqual([1, 1, 1, 1, 1, 1]);
+    });
+    it('never uses a previous count to truncate a capped list or a page without count metadata', async () => {
+        const rows = ['a', 'b', 'c'].map(connection_id => ({ connection_id }));
+        const pages = [
+            { data: [rows[0]], count: 2 }, { data: [rows[1]], count: null },
+            { data: [rows[2]], count: null }, { data: [], count: null },
+        ];
+        const cursors: string[] = [];
+        client.from = () => {
+            const query = from(() => pages.shift());
+            query.gt = (key: string, value: string) => {
+                expect(key).toBe('connection_id');
+                cursors.push(value);
+                return query;
+            };
+            return query;
+        };
+        expect(await repo().fetchConnections()).toEqual(rows);
+        expect(cursors).toEqual(['a', 'b', 'c']);
+    });
+    it.each([undefined, 'a'])('rejects a missing or repeated cursor (%s) instead of accepting a partial list', async last => {
+        const pages = [[{connection_id: 'a'}], [{connection_id: last}], []];
+        client.from = () => from(() => ({ data: pages.shift(), error: null }));
+        await expect(repo().fetchConnections()).rejects.toThrow(/cursor/i);
+    });
     it('shares a complete paginated read across concurrent consumers, but never caches completed reads', async () => {
         const query = vi.fn(() => from(() => ({ data: [], error: null })));
         client.from = query;

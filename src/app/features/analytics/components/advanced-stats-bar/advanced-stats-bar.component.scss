@@ -31,15 +31,15 @@
         color: var(--color-text-primary);
         line-height: 1;
 
-        &--positive { color: var(--color-positive); }
-        &--negative { color: var(--color-negative); }
+        &--positive { color: var(--color-direction-long-text); }
+        &--negative { color: var(--color-direction-short-text); }
         &--split {
             display: flex;
             flex-wrap: wrap;
             gap: 0.55rem;
 
-            span:first-child { color: var(--color-positive); }
-            span:last-child { color: var(--color-negative); }
+            span:first-child { color: var(--color-direction-long-text); }
+            span:last-child { color: var(--color-direction-short-text); }
         }
     }
 

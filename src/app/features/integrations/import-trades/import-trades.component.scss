@@ -1,18 +1,30 @@
 .import-trades {
-    margin-bottom: 1.5rem;
-    padding: 1.25rem;
     border: 1px solid var(--color-border);
     border-radius: 0.75rem;
     background-color: var(--color-bg-surface);
 
     &__title {
-        margin: 0 0 0.25rem;
+        display: flex;
+        align-items: center;
+        gap: .625rem;
+        min-height: 48px;
+        padding: .75rem 1rem;
+        border-radius: .75rem;
+        list-style: none;
         font-size: 0.875rem;
-        font-weight: 600;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
+        font-weight: 650;
         color: var(--color-text-primary);
+        cursor: pointer;
+        svg { flex-shrink: 0; color: var(--color-text-secondary); }
+        &::-webkit-details-marker { display: none; }
+        &:hover { background: var(--color-bg-surface-2); }
+        &:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
     }
+
+    &__chevron { margin-left: auto; }
+    &[open] > &__title { border-radius: .75rem .75rem 0 0; }
+    &[open] &__chevron { transform: rotate(180deg); }
+    &__body { padding: .875rem 1rem 1rem; border-top: 1px solid var(--color-border); }
 
     &__desc {
         margin: 0 0 1rem;
@@ -63,7 +75,6 @@
         border: 1px dashed var(--color-border);
         border-radius: 0.75rem;
         background-color: var(--color-bg-surface-2);
-        cursor: pointer;
         transition: border-color 0.15s, background-color 0.15s;
 
         &:hover,
@@ -80,6 +91,11 @@
     &__drop-text {
         font-size: 0.8125rem;
         color: var(--color-text-secondary);
+    }
+
+    @media (max-width: 650px) {
+        &__title, &__body { padding-inline: .75rem; }
+        &__dropzone { flex-wrap: wrap; }
     }
 
     &__file-name {

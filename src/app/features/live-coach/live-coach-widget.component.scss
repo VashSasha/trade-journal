@@ -38,6 +38,9 @@
     &__link { display: inline-flex; align-items: center; min-height: 44px; font-size: .8125rem; color: var(--color-text-primary); text-decoration: underline; text-underline-offset: 4px; }
 }
 @media (max-width: 700px) {
+    .coach-widget__launcher { position: relative; width: 48px; justify-content: center; padding: 0; }
+    .coach-widget__launcher-label { display: none; }
+    .coach-widget__badge { position: absolute; top: -.25rem; right: -.25rem; background: var(--color-accent); color: var(--color-text-on-accent); }
     :host { right: max(.75rem, env(safe-area-inset-right)); bottom: calc(var(--app-bottom-nav-height, 0px) + .75rem); }
     .coach-widget__panel { width: calc(100vw - 1.5rem - env(safe-area-inset-right) - env(safe-area-inset-left));
         max-height: calc(100dvh - var(--app-bottom-nav-height, 0px) - 6rem - env(safe-area-inset-top)); }

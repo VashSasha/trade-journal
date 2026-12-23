@@ -3,8 +3,8 @@ import { CurrencyPipe, DatePipe } from '@angular/common';
 import { Trade } from '../../../../core/models/trade.model';
 import { EconomicCalendarService, EconomicEvent } from '../../../../core/services/economic-calendar.service';
 import { ThemeService } from '../../../../core/services/theme.service';
-import { isMarketClosed, tradeSessionDateStr } from '../../../../core/utils/market-holidays';
-import { computeDayStats, DayStats } from '../../../../core/utils/trade-stats.utils';
+import { isMarketClosed, toDateStr as localDateStr } from '../../../../core/utils/market-holidays';
+import { computeDayStats, DayStats, groupTradesBySession } from '../../../../core/utils/trade-stats.utils';
 
 export type CalDisplayMode = 'pnl' | 'points' | 'trades' | 'winrate' | 'percent';
 
@@ -21,13 +21,6 @@ interface CalendarDay {
     events: EconomicEvent[];
 }
 
-function localDateStr(date: Date): string {
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, '0');
-    const d = String(date.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-}
-
 const STORAGE_KEY = 'cal_selected_modes';
 
 @Component({
@@ -40,6 +33,7 @@ const STORAGE_KEY = 'cal_selected_modes';
 export class CalendarHeatmapComponent {
     protected readonly Math = Math;
     trades = input.required<Trade[]>();
+    private readonly sessions = computed(() => groupTradesBySession(this.trades()));
 
     private economicCalendarService = inject(EconomicCalendarService);
     private theme = inject(ThemeService);
@@ -79,17 +73,7 @@ export class CalendarHeatmapComponent {
         const year = current.getFullYear();
         const month = current.getMonth();
 
-        const tradesByDay = new Map<string, Trade[]>();
-        this.trades().forEach(trade => {
-            // Group closed trades by exitDate so P&L is attributed to the day it was realized,
-            // matching Tradovate's Performance report. Open trades fall back to entryDate.
-            // Apply the 5 PM session cutoff: trades at/after 17:00 local belong to the next day.
-            const dateKey = (trade.status === 'closed' && trade.exitDate) ? trade.exitDate : trade.entryDate;
-            const dateStr = tradeSessionDateStr(dateKey);
-            const bucket = tradesByDay.get(dateStr) ?? [];
-            bucket.push(trade);
-            tradesByDay.set(dateStr, bucket);
-        });
+        const tradesByDay = this.sessions();
 
         const eventsThisMonth = this.economicCalendarService.getEventsForMonth(year, month);
         const eventsPrevMonth = this.economicCalendarService.getEventsForMonth(

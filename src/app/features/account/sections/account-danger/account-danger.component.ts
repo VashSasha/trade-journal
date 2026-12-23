@@ -2,6 +2,9 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AccountService } from '../../account.service';
+import { AccessPolicyService } from '../../../../core/services/access-policy.service';
+import { TradeService } from '../../../../core/services/trade.service';
+import { SyncService } from '../../../../core/services/sync.service';
 
 /** Danger zone: sign out everywhere, and delete account (typed confirmation). */
 @Component({
@@ -14,6 +17,9 @@ import { AccountService } from '../../account.service';
 export class AccountDangerComponent {
     private account = inject(AccountService);
     private router = inject(Router);
+    private readonly access = inject(AccessPolicyService);
+    private readonly trades = inject(TradeService);
+    private readonly sync = inject(SyncService);
 
     signingOut = signal(false);
 
@@ -24,6 +30,13 @@ export class AccountDangerComponent {
 
     /** Require the user to type DELETE to arm the button. */
     readonly canDelete = computed(() => this.confirmText().trim().toUpperCase() === 'DELETE');
+    readonly canResetTrades = computed(() => this.access.canOpen('broker'));
+
+    resetTradeHistory(): void {
+        if (!this.canResetTrades() || !confirm('Delete all trades? This cannot be undone.')) return;
+        this.trades.clearAllTrades();
+        this.sync.clearLog();
+    }
 
     async signOutEverywhere(): Promise<void> {
         this.signingOut.set(true);

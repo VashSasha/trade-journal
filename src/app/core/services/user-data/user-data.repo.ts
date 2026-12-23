@@ -84,16 +84,26 @@ export class UserDataRepo {
     let cursor: string | number | undefined;
     for (; ;) {
       this.session.assertCurrent(scope);
-      let query = this.client.from(table).select('*').eq('user_id', scope.userId)
+      // Only count small reference lists, and only on the initial page. Never
+      // count an entire trade or note history to save an empty page request.
+      const countFirst = cursor === undefined && table !== 'trades' && table !== 'journal_entries';
+      let query = this.client.from(table).select('*', countFirst ? { count: 'exact' } : {})
+        .eq('user_id', scope.userId)
         .order(key, {ascending: true}).limit(500);
       if (cursor !== undefined) query = query.gt(key, cursor);
-      const {data, error} = await query.abortSignal(scope.signal);
+      const {data, error, count} = await query.abortSignal(scope.signal);
       this.session.assertCurrent(scope);
       if (error) throw error;
       if (!data?.length) return rows;
+      const next = data[data.length - 1][key];
+      if ((typeof next !== 'string' && typeof next !== 'number') || next === cursor) {
+        throw new Error(`Invalid pagination cursor for ${table}.`);
+      }
       rows.push(...data);
-      cursor = data[data.length - 1][key];
-      // Continue until empty, even if the project's row cap is <500.
+      // A short page alone proves nothing (the server cap may be <500).
+      // Never reuse a count across requests: new rows can appear mid-read.
+      if (countFirst && count === data.length) return rows;
+      cursor = next;
     }
   }
 

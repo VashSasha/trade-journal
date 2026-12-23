@@ -28,7 +28,7 @@ export function createRobinhoodBetaStore(admin: Pick<SupabaseClient, 'from' | 'r
                 .eq('user_id', ownerId).maybeSingle();
             if (lookupError) throw lookupError;
             if (!member || (!forErasure && (!member.invited || member.erasure_pending))) return null;
-            throw new OptionsImportError('Another Robinhood request is running. Wait a moment and try again.', 409);
+            throw new OptionsImportError('Another broker request is running. Wait a moment and try again.', 409);
         }
 
         const state = data as RobinhoodBetaMember;
@@ -39,12 +39,12 @@ export function createRobinhoodBetaStore(admin: Pick<SupabaseClient, 'from' | 'r
                     const { data, error } = await admin.from(TABLE).update(changes)
                         .eq('user_id', ownerId).eq('operation_token', token)
                         .gt('operation_expires_at', new Date().toISOString()).select('user_id').maybeSingle();
-                    if (error || !data) throw new OptionsImportError('Robinhood settings were not saved. Refresh and try again.', 503);
+                    if (error || !data) throw new OptionsImportError('Broker settings were not saved. Refresh and try again.', 503);
                     Object.assign(state, changes);
                 },
-                async hasPreviouslyImported() {
+                async hasPreviouslyImported(broker) {
                     const { data, error } = await admin.from('broker_import_accounts').select('id').eq('user_id', ownerId)
-                        .eq('provider', 'snaptrade').eq('broker', 'robinhood').limit(1).maybeSingle();
+                        .eq('provider', 'snaptrade').eq('broker', broker).limit(1).maybeSingle();
                     if (error) throw error;
                     return data !== null;
                 },

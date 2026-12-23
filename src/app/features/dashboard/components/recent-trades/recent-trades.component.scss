@@ -112,8 +112,8 @@
         font-size: 0.875rem;
         font-weight: 700;
 
-        &--long { color: var(--color-positive); }
-        &--short { color: var(--color-text-primary); }
+        &--long { color: var(--color-direction-long-text); }
+        &--short { color: var(--color-direction-short-text); }
     }
 
     &__symbol {
@@ -130,13 +130,13 @@
         font-weight: 500;
 
         &--long {
-            background: var(--color-positive-subtle);
-            color: var(--color-positive);
+            background: var(--color-direction-long-bg);
+            color: var(--color-direction-long-text);
         }
 
         &--short {
-            background: var(--tagShortBg);
-            color: var(--tagShortColor);
+            background: var(--color-direction-short-bg);
+            color: var(--color-direction-short-text);
         }
     }
 
@@ -152,16 +152,16 @@
     &__pnl {
         font-weight: 600;
 
-        &--positive { color: var(--color-positive); }
-        &--negative { color: var(--color-negative); }
+        &--positive { color: var(--color-direction-long-text); }
+        &--negative { color: var(--color-direction-short-text); }
         &--neutral { color: var(--color-text-secondary); }
     }
 
     &__pnl-percent {
         font-size: 0.875rem;
 
-        &--positive { color: var(--color-positive); }
-        &--negative { color: var(--color-negative); }
+        &--positive { color: var(--color-direction-long-text); }
+        &--negative { color: var(--color-direction-short-text); }
         &--neutral { color: var(--color-text-muted); }
     }
 

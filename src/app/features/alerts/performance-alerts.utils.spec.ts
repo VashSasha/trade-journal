@@ -27,6 +27,11 @@ describe('performance alert preferences', () => {
 });
 
 describe('performance alert evaluation', () => {
+    it('attributes split-time executions to the same local session as the equity curve', () => {
+        const rows = [{ ...trade('2026-08-10', 10), exitTime: '16:59' },
+            { ...trade('2026-08-10', 30), exitTime: '17:00' }];
+        expect(performanceMetrics(rows, new Date('2026-08-10T18:00:00')).dailyPnl).toBe(30);
+    });
     it('uses grouped scale-ins/copies for the limit while keeping all account P&L', () => {
         const rows = ['one', 'two'].flatMap(accountId => [0, 1, 2].map(minute => ({
             ...trade('2026-08-04T15:00:00', 20), id: `${accountId}:${minute}`, accountId,

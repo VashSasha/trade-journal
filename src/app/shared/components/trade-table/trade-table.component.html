@@ -4,7 +4,7 @@
 }
 
 <div class="tt-wrap">
-  @if (trades.length === 0) {
+  @if (trades().length === 0) {
     <div class="tt-empty">
       <svg class="tt-empty__icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -20,7 +20,7 @@
             @if (selectable) {
               <th class="tt-th tt-th--check">
                 <input type="checkbox" [checked]="isAllSelected()" (change)="toggleAll($event)"
-                       class="tt-checkbox"/>
+                       [indeterminate]="isPartial()" aria-label="Select all displayed trades" class="tt-checkbox"/>
               </th>
             }
             <th class="tt-th">Symbol</th>
@@ -35,13 +35,14 @@
           </tr>
         </thead>
         <tbody>
-          @for (trade of trades; track trade.id) {
-            <tr class="tt-row" [class.tt-row--selected]="selectedIds.has(trade.id)"
+          @for (trade of trades(); track trade.id) {
+            <tr class="tt-row" [class.tt-row--selected]="selectedIds().has(trade.id)"
                 [class.tt-row--missed]="trade.status === 'missed'">
 
               @if (selectable) {
                 <td class="tt-td tt-td--check">
-                  <input type="checkbox" [checked]="selectedIds.has(trade.id)"
+                  <input type="checkbox" [checked]="selectedIds().has(trade.id)"
+                         [attr.aria-label]="'Select ' + trade.symbol + ' trade ' + ($index + 1)"
                          (click)="toggleRow(trade.id, $event)" class="tt-checkbox"/>
                 </td>
               }

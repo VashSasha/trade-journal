@@ -2,7 +2,7 @@
     <header class="options-activity__header">
         <div>
             <h2>Options activity</h2>
-            <p>Saved Robinhood transactions in UTC. Cash amounts are not trade P&amp;L.</p>
+            <p>Saved brokerage transactions in UTC. Cash amounts are not trade P&amp;L.</p>
         </div>
         @if (account(); as selected) {
             @if ((accounts()?.length ?? 0) > 1) {
@@ -24,7 +24,7 @@
     } @else if (loadingAccounts() && !accounts()) {
         <p class="options-activity__notice" role="status">Loading options accounts…</p>
     } @else if (!accounts()) {
-        <p class="options-activity__notice">No Robinhood import history is available in this workspace.</p>
+        <p class="options-activity__notice">No options import history is available in this workspace.</p>
     } @else if (!account()) {
         <p class="options-activity__notice">No saved options transactions yet.</p>
     } @else if (loadingPage() && !activity()) {

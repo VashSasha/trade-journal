@@ -1,20 +1,25 @@
 <div class="perf-charts">
-    <!-- Equity Curve -->
-    <div class="perf-charts__card">
-        <h3 class="perf-charts__title">Equity Curve</h3>
-        <div class="perf-charts__canvas-wrap">
-            <app-equity-curve-chart
-                [equityData]="equityData"
-                [baseline]="accountSettings.startingBalance()">
-            </app-equity-curve-chart>
-        </div>
+    <div class="perf-charts__curve">
+        <!-- The first point is the opening balance of the selected accounts and period. -->
+        <app-equity-curve-chart [equityData]="equityData()" [baseline]="equityData().values[0]" />
     </div>
 
-    <!-- Win/Loss Distribution -->
-    <div class="perf-charts__card">
-        <h3 class="perf-charts__title">Win/Loss Distribution</h3>
-        <div class="perf-charts__canvas-wrap">
-            <canvas #winLossChart></canvas>
-        </div>
-    </div>
+    <section class="outcomes">
+        @let stats = winLossStats();
+        <h3 class="outcomes__title">Closed trades <strong>{{ stats.closedTrades }}</strong></h3>
+        @if (stats.closedTrades) {
+            <div class="outcomes__bar" aria-hidden="true">
+                <span class="outcomes__wins" [style.flex-grow]="stats.winningTrades"></span>
+                <span class="outcomes__losses" [style.flex-grow]="stats.losingTrades"></span>
+                <span [style.flex-grow]="breakEven()"></span>
+            </div>
+            <dl class="outcomes__counts">
+                <div><dt>Wins</dt><dd>{{ stats.winningTrades }}</dd></div>
+                <div><dt>Losses</dt><dd>{{ stats.losingTrades }}</dd></div>
+                <div><dt>Break-even</dt><dd>{{ breakEven() }}</dd></div>
+            </dl>
+        } @else {
+            <p>No closed trades in this period.</p>
+        }
+    </section>
 </div>

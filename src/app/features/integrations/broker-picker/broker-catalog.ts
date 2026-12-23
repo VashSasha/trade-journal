@@ -4,8 +4,13 @@ export const TRADOVATE_BROKER = {
     id: 'tradovate',
     name: 'Tradovate',
     logo: '/brokers/tradovate-icon.png',
-    description: 'Futures accounts, including supported prop firms.',
 } as const;
 
-export const BROKER_CATALOG = [TRADOVATE_BROKER] as const;
-export type BrokerId = (typeof BROKER_CATALOG)[number]['id'];
+export const OPTIONS_BROKER_CATALOG = {
+    robinhood: { id: 'robinhood', name: 'Robinhood', logo: '/brokers/robinhood.svg' },
+    webull: { id: 'webull', name: 'Webull US', logo: '/brokers/webull.svg' },
+} as const;
+
+export const OPTIONS_BROKERS = Object.values(OPTIONS_BROKER_CATALOG);
+export type OptionsBrokerId = keyof typeof OPTIONS_BROKER_CATALOG;
+export type BrokerId = typeof TRADOVATE_BROKER.id | OptionsBrokerId;

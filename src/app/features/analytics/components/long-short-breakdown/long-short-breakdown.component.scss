@@ -1,3 +1,5 @@
+:host { display: block; container-type: inline-size; }
+
 .lsb {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -34,8 +36,8 @@
         text-transform: uppercase;
         letter-spacing: 0.05em;
 
-        &--long  { background: var(--color-positive-subtle); color: var(--color-positive); }
-        &--short { background: var(--color-negative-subtle); color: var(--color-negative); }
+        &--long  { background: var(--color-direction-long-bg); color: var(--color-direction-long-text); }
+        &--short { background: var(--color-direction-short-bg); color: var(--color-direction-short-text); }
     }
 
     &__trade-count {
@@ -71,19 +73,26 @@
 
     &__row-value {
         overflow-wrap: anywhere;
+        font-variant-numeric: tabular-nums;
         font-size: 14px;
         font-weight: 600;
         color: var(--color-text-primary);
 
-        &--pos { color: var(--color-positive); }
-        &--neg { color: var(--color-negative); }
+        &--pos { color: var(--color-direction-long-text); }
+        &--neg { color: var(--color-direction-short-text); }
     }
 
-    @media (max-width: 560px) {
+    @container (max-width: 32rem) {
+        &__row { flex-direction: column; align-items: flex-start; gap: .2rem; padding-bottom: .5rem; }
+        &__panel { gap: .75rem; padding: .875rem; }
+        &__header { flex-direction: column; align-items: flex-start; }
+        &__rows { gap: .5rem; }
+    }
+
+    @container (max-width: 20rem) {
         grid-template-columns: 1fr;
 
-        &__panel {
-            padding: 1rem;
-        }
+        &__header { flex-direction: row; align-items: center; }
+        &__row { flex-direction: row; align-items: center; gap: .75rem; }
     }
 }

@@ -112,12 +112,11 @@ export const routes: Routes = [
                 canActivate: [authGuard]
             },
             {
-                // Keep the registered Tradovate callback stable while the
-                // integrations UI itself lives inside the Settings workspace.
+                // No hosted flow initiates a state-bound authorization. Discard
+                // unsolicited codes instead of exchanging them on a signed-in tab.
                 path: 'settings/tradovate/callback',
-                canActivate: [planGuard('broker')],
-                loadComponent: () => import('./features/integrations/components/tradovate-callback/tradovate-callback.component')
-                    .then(m => m.TradovateCallbackComponent)
+                pathMatch: 'full',
+                redirectTo: '/account/integrations',
             },
             {
                 // Backwards-compatible bookmark used by older clients.

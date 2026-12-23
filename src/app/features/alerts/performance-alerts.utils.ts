@@ -1,5 +1,6 @@
 import { Trade } from '../../core/models/trade.model';
 import { tradeSessionDateStr } from '../../core/utils/market-holidays';
+import { tradeSessionDay } from '../../core/utils/trade-stats.utils';
 import { inferPositionActivity } from '../../core/utils/trade-positions.utils';
 
 export type PerformanceAlertRule = 'dailyProfit' | 'dailyLoss' | 'weeklyProfit' | 'weeklyLoss' | 'dailyTrades';
@@ -92,9 +93,8 @@ export function performanceMetrics(trades: Trade[], now = new Date()): Performan
 
     for (const trade of trades) {
         if (trade.status !== 'closed') continue;
-        const closedAt = trade.exitDate ?? trade.entryDate;
-        if (!closedAt) continue;
-        const tradeDay = tradeSessionDateStr(closedAt);
+        const tradeDay = tradeSessionDay(trade);
+        if (!tradeDay) continue;
         const pnl = trade.netPnl ?? trade.pnl ?? 0;
         if (tradeDay >= week && tradeDay <= day) weeklyPnl += pnl;
         if (tradeDay === day) {

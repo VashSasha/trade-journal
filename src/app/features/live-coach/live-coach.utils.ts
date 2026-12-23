@@ -11,7 +11,7 @@ import {
 } from './live-coach.models';
 import { Trade } from '../../core/models/trade.model';
 import { inferPositionActivity } from '../../core/utils/trade-positions.utils';
-import { tradeSessionDateStr } from '../../core/utils/market-holidays';
+import { tradeSessionDay } from '../../core/utils/trade-stats.utils';
 import { performanceMetrics } from '../alerts/performance-alerts.utils';
 import { DEFAULT_LIVE_COACH_VOICE, isLiveCoachVoice } from './live-coach-voices';
 
@@ -180,8 +180,7 @@ export function buildLiveCoachAiPayload(
 
     const dailyTrades = trades.filter(trade => {
         if (trade.status !== 'closed') return false;
-        const closedAt = trade.exitDate ?? trade.entryDate;
-        return !!closedAt && tradeSessionDateStr(closedAt) === current.day;
+        return tradeSessionDay(trade) === current.day;
     });
     const decisions = inferPositionActivity(dailyTrades, trades);
     const recentDecisionPnls = decisions.decisions.slice(-5).map(decision => roundMoney(decision.totalPnl));

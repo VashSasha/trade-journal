@@ -1,7 +1,6 @@
 import { Trade } from '../../../core/models/trade.model';
-import { computeDayStats } from '../../../core/utils/trade-stats.utils';
+import { computeDayStats, tradeSessionDay } from '../../../core/utils/trade-stats.utils';
 import { inferPositionActivity } from '../../../core/utils/trade-positions.utils';
-import { tradeSessionDateStr } from '../../../core/utils/market-holidays';
 import { LiveCoachAiPayload, LiveCoachFollowUpAnswer } from '../live-coach.models';
 
 export interface CoachChatObservation {
@@ -31,7 +30,7 @@ export interface CoachChatRequest { conversationId: string; turnId: string; mess
 export function captureChatContext(trades: readonly Trade[], userId: string, tradeDate: string, accountIds: string[] | null, dataReady: boolean, now = new Date()): CoachChatContext {
     const closed = dataReady ? trades.filter(trade => trade.userId === userId && trade.status === 'closed'
         && (accountIds === null || accountIds.includes(trade.accountId ?? ''))
-        && tradeSessionDateStr(trade.exitDate ?? trade.entryDate) === tradeDate) : [];
+        && tradeSessionDay(trade) === tradeDate) : [];
     const stats = computeDayStats(closed), decisions = inferPositionActivity(closed, trades);
     return { capturedAt: now.toISOString(), tradeDate, accountIds: accountIds === null ? null : [...accountIds], dataReady,
         summary: closed.length ? { tradeCount: closed.length, decisionCount: decisions.decisionCount, accountCount: decisions.accountCount,

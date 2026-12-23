@@ -2,16 +2,13 @@
 
     <!-- Header -->
     <div class="tv-settings__header">
-      <div>
-        <h1 class="page-title">Broker connections</h1>
-        <p class="page-subtitle">Connect trading accounts and import their history.</p>
-      </div>
+      <h2 class="tv-settings__title">Connections</h2>
       @if (!showAddConnection()) {
-        <button #addButton type="button" (click)="toggleAddConnection()" [disabled]="isConnecting()" class="tv-settings__add-btn">
+        <button #addButton type="button" (click)="toggleAddConnection()" [disabled]="isConnecting()" class="btn-primary tv-settings__add-btn">
           <svg class="tv-settings__add-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/>
           </svg>
-          <span>Add connection</span>
+          <span>Add broker</span>
         </button>
       }
     </div>
@@ -37,7 +34,6 @@
             <img [src]="tradovateBroker.logo" alt="" width="36" height="36" />
             <div>
               <h2 #formHeading tabindex="-1" class="tv-settings__form-title">Connect {{ tradovateBroker.name }}</h2>
-              <p>Use your Tradovate login, including for a supported prop-firm account.</p>
             </div>
           </div>
           <button type="button" (click)="toggleAddConnection()" class="tv-settings__form-close" aria-label="Cancel adding a connection" [disabled]="isConnecting()">
@@ -49,23 +45,21 @@
 
         <form [formGroup]="configForm" (ngSubmit)="connect()" class="tv-settings__form">
           <div>
-            <label for="connectionName" class="form-label">Connection Name</label>
+            <label for="connectionName" class="form-label">Connection name</label>
             <input type="text" id="connectionName" formControlName="connectionName" class="form-input"
                    placeholder="e.g. Apex Funded, Take Profit Trader">
-            <p class="tv-settings__field-hint tv-settings__field-hint--block">Helps you identify which account this is</p>
           </div>
 
           <div>
             <label for="connectionEnvironment" class="form-label">Environment</label>
             <select id="connectionEnvironment" formControlName="environment" class="form-input">
               <option value="demo">Simulation</option>
-              <option value="live">Live Trading</option>
+              <option value="live">Live trading</option>
             </select>
-            <p class="tv-settings__field-hint tv-settings__field-hint--block">Choose the environment where your account appears in Tradovate.</p>
           </div>
 
           <div>
-            <label for="username" class="form-label">Tradovate Username</label>
+            <label for="username" class="form-label">Tradovate username</label>
             <input type="text" id="username" formControlName="username" class="form-input" autocomplete="username"
                    placeholder="Enter your Tradovate username">
           </div>
@@ -95,13 +89,13 @@
 
           <div class="tv-settings__form-actions">
             <button type="button" (click)="toggleAddConnection()" [disabled]="isConnecting()" class="btn-secondary tv-settings__form-cancel">Cancel</button>
-            <button type="submit" [disabled]="!configForm.valid || isConnecting()" class="tv-settings__form-submit">
+            <button type="submit" [disabled]="!configForm.valid || isConnecting()" class="btn-primary tv-settings__form-submit">
               @if (isConnecting()) {
-                <svg class="tv-settings__spinner animate-spin" fill="none" viewBox="0 0 24 24">
+                <svg class="tv-settings__spinner" fill="none" viewBox="0 0 24 24" aria-hidden="true">
                   <circle class="tv-settings__spinner-track" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                   <path class="tv-settings__spinner-head" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                 </svg>
-                Connecting...
+                Connecting…
               } @else {
                 Connect Tradovate
               }
@@ -114,102 +108,77 @@
 
     <!-- Connected Accounts -->
     @if (connections().length > 0) {
-      <div class="tv-settings__section">
-        <h2 class="tv-settings__section-title">Your Connections</h2>
-
-        @for (conn of connections(); track conn.id) {
-          <div class="card" [class.tv-settings__conn-card--disabled]="conn.disabled">
-            <div class="tv-settings__conn-row">
-              <div class="tv-settings__conn-info">
-                <div class="tv-settings__avatar" [class.tv-settings__avatar--disabled]="conn.disabled">
-                  {{ conn.name.charAt(0).toUpperCase() }}
-                </div>
-                <div>
-                  <div class="tv-settings__conn-name-row">
-                    <h3 class="tv-settings__conn-name">{{ conn.name }}</h3>
-                    @if (conn.disabled) {
-                      <span class="tv-settings__disabled-badge">Closed</span>
-                    }
-                  </div>
-                  <div class="tv-settings__conn-meta">
-                    <span class="trade-badge tv-settings__badge"
-                          [class.badge-open]="conn.config.environment === 'demo'"
-                          [class.tv-settings__badge--live]="conn.config.environment === 'live'">
-                      {{ getConnectionEnvironment(conn) }}
-                    </span>
-                  </div>
-                  @if (conn.accounts.length > 0) {
-                    <p class="tv-settings__conn-accounts">
-                      {{ activeAccountCount(conn) }} account{{ activeAccountCount(conn) !== 1 ? 's' : '' }}
-                      &bull;
-                      Last synced: {{ conn.lastSyncedAt ? formatDate(conn.lastSyncedAt) : 'Never' }}
-                    </p>
-                  }
-                </div>
-              </div>
-              <div class="tv-settings__conn-actions">
-                <button (click)="toggleConnectionDisabled(conn)"
-                        class="tv-settings__toggle-disabled-btn"
-                        [class.tv-settings__toggle-disabled-btn--enable]="conn.disabled"
-                        [title]="conn.disabled ? 'Re-enable this connection' : 'Mark as closed to stop syncing. Saved trades stay available.'">
-                  {{ conn.disabled ? 'Re-enable' : 'Mark Closed' }}
-                </button>
-                <button (click)="disconnectConnection(conn.id)" class="btn-danger tv-settings__remove-btn">
-                  Disconnect
-                </button>
-              </div>
-            </div>
-
-            @if (!conn.disabled && !conn.token) {
-              <app-broker-reconnect [connectionId]="conn.id" [username]="conn.config.authMode === 'direct' ? conn.config.username : undefined" />
-            }
-
-            <!-- Broker status only — account history is never retired manually. -->
-            @if (conn.accounts.length > 0) {
-              <div class="tv-settings__accounts-list">
-                @for (acc of conn.accounts; track acc.id) {
-                  <div class="tv-settings__account-row" [class.tv-settings__account-row--archived]="acc.active === false">
-                    <div class="tv-settings__account-info">
-                      <span class="tv-settings__account-name">{{ acc.name }}</span>
-                      @if (acc.active === false) {
-                        <span class="tv-settings__inactive-badge">Historical</span>
-                      }
-                    </div>
-                  </div>
+      <section class="tv-settings__section" aria-labelledby="tradovate-connections-title">
+        <h3 id="tradovate-connections-title" class="tv-settings__section-title">Tradovate connections <span>{{ connections().length }}</span></h3>
+        <div class="tv-settings__connection-list">
+          @for (conn of connections(); track conn.id) {
+            <details class="tv-settings__connection">
+              <summary class="tv-settings__conn-row">
+                <img class="tv-settings__avatar" [src]="tradovateBroker.logo" alt="" width="32" height="32" />
+                <span class="tv-settings__conn-info">
+                  <strong class="tv-settings__conn-name">{{ conn.name }}</strong>
+                  <span class="tv-settings__conn-meta">{{ getConnectionEnvironment(conn) }} · {{ activeAccountCount(conn) }} active</span>
+                </span>
+                <span class="tv-settings__state" [class.tv-settings__state--ready]="!conn.disabled && !!conn.token"
+                      [class.tv-settings__state--reconnect]="!conn.disabled && !conn.token">
+                  {{ conn.disabled ? 'Paused' : conn.token ? 'Connected' : 'Reconnect' }}
+                </span>
+                <svg class="tv-settings__chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+              </summary>
+              <div class="tv-settings__conn-detail">
+                @if (!conn.disabled && !conn.token) {
+                  <app-broker-reconnect [connectionId]="conn.id" [username]="conn.config.authMode === 'direct' ? conn.config.username : undefined" />
                 }
+                <p class="tv-settings__last-sync">{{ conn.lastSyncedAt ? 'Last synced ' + formatDate(conn.lastSyncedAt) : 'Not yet synced' }}</p>
+                @if (conn.accounts.length) {
+                  <ul class="tv-settings__accounts-list" aria-label="Trading accounts">
+                    @for (acc of conn.accounts; track acc.id) {
+                      <li class="tv-settings__account-row">
+                        <span>{{ acc.name }}</span>
+                        @if (acc.active === false) { <span class="tv-settings__account-history">Historical</span> }
+                      </li>
+                    }
+                  </ul>
+                }
+                <div class="tv-settings__conn-actions">
+                  <button type="button" (click)="toggleConnectionDisabled(conn)" class="btn-secondary">{{ conn.disabled ? 'Resume sync' : 'Pause sync' }}</button>
+                  <button type="button" (click)="disconnectConnection(conn.id)" class="btn-danger">Disconnect</button>
+                </div>
               </div>
-            }
-          </div>
-        }
-      </div>
+            </details>
+          }
+        </div>
+      </section>
 
       <!-- Global Sync Panel — applies to all connections -->
-      <div class="card tv-settings__sync-panel">
-        <div class="tv-settings__sync-head">
-          <svg class="tv-settings__head-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <details class="tv-settings__sync-panel">
+        <summary class="tv-settings__sync-head">
+          <svg class="tv-settings__head-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                   d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
           </svg>
-          <span class="tv-settings__sync-title">Import Trades</span>
-          <span class="tv-settings__sync-note">— syncs active accounts across connected brokers</span>
-        </div>
+          <span class="tv-settings__sync-title">Sync Tradovate trades</span>
+          @if (isSyncing()) { <span class="tv-settings__field-hint">Syncing…</span> }
+          @else if (syncService.lastError()) { <span class="tv-settings__field-hint">Needs attention</span> }
+          <svg class="tv-settings__chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+        </summary>
+        <div class="tv-settings__sync-body">
 
         <!-- Commission setting -->
         <div class="tv-settings__field-row">
-          <label class="tv-settings__field-label">Commission per contract</label>
+          <label class="tv-settings__field-label" for="broker-commission">Commission per contract</label>
           <div class="tv-settings__commission-input">
             <span class="tv-settings__prefix">$</span>
-            <input type="number" min="0" step="0.01"
+            <input id="broker-commission" type="number" min="0" step="0.01"
                    [ngModel]="accountSettings.commissionPerContract()"
                    (ngModelChange)="accountSettings.setCommission(+$event)"
                    class="form-input tv-settings__commission-field" />
           </div>
-          <span class="tv-settings__field-hint">per side (applied both entry &amp; exit)</span>
+          <span class="tv-settings__field-hint">per side</span>
         </div>
 
         <!-- Presets -->
         <div>
-          <p class="tv-settings__preset-label">Quick range:</p>
           <div class="tv-settings__preset-row">
             <button (click)="setPreset(30)"  class="preset-btn" [class.preset-btn--active]="activePreset() === 30">Last 30 days</button>
             <button (click)="setPreset(90)"  class="preset-btn" [class.preset-btn--active]="activePreset() === 90">Last 90 days</button>
@@ -222,23 +191,23 @@
         <!-- Custom date + sync button -->
         <div class="tv-settings__sync-actions">
           <div class="tv-settings__field-grow">
-            <label class="tv-settings__field-label-block">Import from date</label>
-            <input type="date" [ngModel]="customFromDate()" (ngModelChange)="customFromDate.set($event); activePreset.set(undefined)"
+            <label class="tv-settings__field-label-block" for="broker-sync-date">Import from</label>
+            <input id="broker-sync-date" type="date" [ngModel]="customFromDate()" (ngModelChange)="customFromDate.set($event); activePreset.set(undefined)"
                    class="form-input tv-settings__date-field" [disabled]="isSyncing()" />
           </div>
-          <button (click)="startSync()" [disabled]="isSyncing()" class="tv-settings__sync-btn">
+          <button type="button" (click)="startSync()" [disabled]="isSyncing()" class="btn-primary tv-settings__sync-btn">
             @if (isSyncing()) {
-              <svg class="tv-settings__spinner animate-spin" fill="none" viewBox="0 0 24 24">
+              <svg class="tv-settings__spinner" fill="none" viewBox="0 0 24 24" aria-hidden="true">
                 <circle class="tv-settings__spinner-track" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                 <path class="tv-settings__spinner-head" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
               </svg>
-              Syncing...
+              Syncing…
             } @else {
-              Import Trades
+              Sync trades
             }
           </button>
           @if (isSyncing()) {
-            <button (click)="syncService.cancelSync()" class="tv-settings__cancel-btn">Cancel</button>
+            <button type="button" (click)="syncService.cancelSync()" class="btn-secondary tv-settings__cancel-btn">Cancel</button>
           }
         </div>
 
@@ -261,13 +230,8 @@
 
         <!-- Sync log -->
         @if (syncLog().length > 0) {
-          <div class="tv-settings__log">
-            <div class="tv-settings__log-head">
-              <span class="tv-settings__log-title">Sync Log</span>
-              @if (!isSyncing()) {
-                <button (click)="syncService.clearLog()" class="tv-settings__log-clear">Clear</button>
-              }
-            </div>
+          <details class="tv-settings__log">
+            <summary class="tv-settings__log-head">Sync log</summary>
             <div class="tv-settings__log-body">
               @for (entry of syncLog(); track $index) {
                 <div class="tv-settings__log-entry"
@@ -280,7 +244,10 @@
                 </div>
               }
             </div>
-          </div>
+            @if (!isSyncing()) {
+              <button type="button" (click)="syncService.clearLog()" class="tv-settings__log-clear">Clear log</button>
+            }
+          </details>
         }
 
         <!-- Result banner -->
@@ -300,15 +267,11 @@
           </div>
         }
 
-      </div>
+        </div>
+      </details>
+    } @else if (!showAddConnection()) {
+      <p class="tv-settings__empty">No Tradovate connections yet.</p>
     }
-
-    <!-- Danger Zone -->
-    <div class="danger-zone">
-      <h2 class="danger-zone__title">Danger Zone</h2>
-      <p class="danger-zone__desc">Permanently deletes all trade data. Retrying sync or reconnecting a broker does not require deleting your trades.</p>
-      <button (click)="resetAllTrades()" class="btn-danger">Reset All Trades</button>
-    </div>
 
 
 </div>
