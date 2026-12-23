@@ -1,6 +1,6 @@
 # NVZN improvement implementation
 
-Branch: `release/nvzn-improvements` (local only). Base: `6ff8b60` on
+Branch: `release/nvzn-improvements`. Base: `6ff8b60` on
 `release/options-broker-foundation`. Refreshed remote main `d7f4424` has
 the same tree as `9657585`, an ancestor of the release. Branching from the
 release keeps the subsequent Webull, cache and dependency fixes. Pre-existing
@@ -193,6 +193,21 @@ The closing documentation commit contains no further application changes.
   the pre-existing search, header policy, landing, CLI and generated file edits
   remain outside the implementation range. Nothing staged for publication.
 
+## Release integration — 2026-12-22
+
+- The initial preview at `db8a0fd` passed clean CI and demo checks. A direct
+  merge with main produced 28 conflicts after the earlier broker squash.
+  `2842855` records main `d7f4424` as a parent: its tree was identical to
+  release ancestor `9657585`. The merge tree matches `db8a0fd` exactly.
+- `f099f63` updates parse5 to 8.1.1 and its nested entities to 9.0.0.
+  Clean Node 22 install, 929 Angular, 92 server and 9 Node tests,
+  type checks, both in-memory database suites and production build passed.
+  The 1.28 MB initial bundle still exceeds the 1 MB warning threshold.
+  Runtime audit: no high or critical findings; low esbuild and Quill
+  advisories remain. Review development and desktop tooling separately.
+- Scope: release preview only. No hosted database, broker service or
+  production deployments. Recheck CI on the final candidate before promotion.
+
 ## Remaining / gates
 
 1. **Missing source:** obtain the original audit folder or a revision containing
@@ -213,5 +228,3 @@ The closing documentation commit contains no further application changes.
    offline reconciliation and full-history sync semantics. Options activity
    remains separate from realized trade P&L; matching policies need a product
    decision before changing customer totals.
-
-All work is local. No push, deployment, release or production mutation authorized.
